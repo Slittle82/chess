@@ -14,9 +14,15 @@ from .db import TournamentDB
 
 SAMPLE_NAME = "Springfield Club Championship (Sample)"
 SAMPLE_PLAYERS = [
-    "John Smith", "Sarah Jones", "Mike Brown", "David Wilson",
-    "Emma Taylor", "James Lee", "Olivia Clark", "Daniel Harris",
-    "Sophie Walker",
+    {"name": "John Smith", "team": "Knights"},
+    {"name": "Sarah Jones", "team": "Bishops"},
+    {"name": "Mike Brown", "team": "Rooks"},
+    {"name": "David Wilson", "team": "Knights"},
+    {"name": "Emma Taylor", "team": "Bishops"},
+    {"name": "James Lee", "team": "Rooks"},
+    {"name": "Olivia Clark", "team": "Knights"},
+    {"name": "Daniel Harris", "team": "Bishops"},
+    {"name": "Sophie Walker", "team": "Rooks"},
 ]
 SAMPLE_ROUNDS = 5
 _PLAYED_ROUNDS = 2

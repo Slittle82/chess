@@ -31,7 +31,7 @@ class TestBrowserExports(unittest.TestCase):
 
     def test_csv(self):
         text = (self.tmp / "out.csv").read_bytes().decode("utf-8-sig")
-        self.assertTrue(text.startswith("Rank,Player,Points"))
+        self.assertTrue(text.startswith("Rank,Player,Team,Points"))
 
     def test_xlsx_valid_archive(self):
         data = (self.tmp / "out.xlsx").read_bytes()

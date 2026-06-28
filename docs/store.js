@@ -52,10 +52,16 @@
     if (!name) throw new Error("Tournament name is required.");
     rounds = parseInt(rounds, 10);
     if (Number.isNaN(rounds)) throw new Error("Number of rounds must be a whole number.");
-    let cleaned = (players || []).map((p) => (p || "").trim().replace(/\s+/g, " ")).filter(Boolean);
+    // Each entry may be a plain name string or a {name, team} object.
+    const norm = (s) => (s || "").trim().replace(/\s+/g, " ");
+    const cleaned = (players || []).map((p) => (
+      typeof p === "object" && p !== null
+        ? { name: norm(p.name), team: norm(p.team) }
+        : { name: norm(p), team: "" }
+    )).filter((p) => p.name);
     if (cleaned.length < MIN_PLAYERS) throw new Error(`At least ${MIN_PLAYERS} players are required.`);
     if (cleaned.length > MAX_PLAYERS) throw new Error(`No more than ${MAX_PLAYERS} players are supported.`);
-    const lowered = cleaned.map((p) => p.toLowerCase());
+    const lowered = cleaned.map((p) => p.name.toLowerCase());
     const dupes = [...new Set(lowered.filter((p, i) => lowered.indexOf(p) !== i))];
     if (dupes.length) throw new Error("Duplicate player names: " + dupes.sort().join(", "));
     const maxRounds = Math.min(MAX_ROUNDS, cleaned.length % 2 ? cleaned.length : cleaned.length - 1);
@@ -92,7 +98,7 @@
     const { name, rounds, players } = validateSetup(body.name, body.rounds, body.players);
     const fresh = emptyStore();
     fresh.tournament = { name, num_rounds: rounds, created_at: new Date().toISOString() };
-    fresh.players = players.map((n, i) => ({ id: i + 1, name: n }));
+    fresh.players = players.map((p, i) => ({ id: i + 1, name: p.name, team: p.team || "" }));
     fresh.nextId = 1;
     save(fresh);
     return buildState(fresh);
@@ -176,15 +182,17 @@
     if (store.tournament) {
       throw new Error("Delete the current tournament before loading the sample.");
     }
-    const NAMES = ["John Smith", "Sarah Jones", "Mike Brown", "David Wilson",
-      "Emma Taylor", "James Lee", "Olivia Clark", "Daniel Harris", "Sophie Walker"];
+    const NAMES = [
+      ["John Smith", "Knights"], ["Sarah Jones", "Bishops"], ["Mike Brown", "Rooks"],
+      ["David Wilson", "Knights"], ["Emma Taylor", "Bishops"], ["James Lee", "Rooks"],
+      ["Olivia Clark", "Knights"], ["Daniel Harris", "Bishops"], ["Sophie Walker", "Rooks"]];
     const fresh = emptyStore();
     fresh.tournament = {
       name: "Springfield Club Championship (Sample)",
       num_rounds: 5,
       created_at: new Date().toISOString(),
     };
-    fresh.players = NAMES.map((n, i) => ({ id: i + 1, name: n }));
+    fresh.players = NAMES.map(([n, t], i) => ({ id: i + 1, name: n, team: t }));
     const rng = Swiss.makeRng(2026);
     for (let round = 1; round <= 2; round++) {
       const states = Swiss.buildPlayerStates(fresh.players, fresh.games);

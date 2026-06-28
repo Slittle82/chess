@@ -69,11 +69,20 @@ def main():
                          {"name": "T", "rounds": 9, "players": ["A", "B", "C", "D"]})
     ok(status == 400, "rejects too many rounds for field size")
 
-    # Create 5-player, 3-round tournament (odd -> byes)
-    players = ["John Smith", "Sarah Jones", "Mike Brown", "David Wilson", "Emma Field"]
+    # Create 5-player, 3-round tournament (odd -> byes) with team names.
+    players = [
+        {"name": "John Smith", "team": "Knights"},
+        {"name": "Sarah Jones", "team": "Bishops"},
+        {"name": "Mike Brown", "team": "Rooks"},
+        {"name": "David Wilson", "team": "Knights"},
+        {"name": "Emma Field", "team": ""},
+    ]
     status, data = jcall("POST", "/api/tournament",
                          {"name": "Club Open 2026", "rounds": 3, "players": players})
     ok(status == 200 and len(data["players"]) == 5, "creates tournament")
+    teams = {p["name"]: p.get("team") for p in data["players"]}
+    ok(teams.get("John Smith") == "Knights", "team stored on player")
+    ok(all("team" in s for s in data["standings"]), "standings carry team field")
     status, _ = jcall("POST", "/api/tournament",
                       {"name": "Another", "rounds": 2, "players": ["X", "Y"]})
     ok(status == 409, "rejects second tournament")
@@ -131,7 +140,8 @@ def main():
 
     # Exports
     status, raw = call("GET", "/api/export/standings.csv")
-    ok(status == 200 and b"Rank,Player,Points" in raw, "standings CSV")
+    ok(status == 200 and b"Rank,Player,Team,Points" in raw, "standings CSV has Team column")
+    ok(b"Knights" in raw, "standings CSV includes team values")
     status, raw = call("GET", "/api/export/standings.xlsx")
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
         names = zf.namelist()

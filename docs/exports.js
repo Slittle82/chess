@@ -223,12 +223,12 @@
 
   // ---- report builders (mirror exports.py) --------------------------------
 
-  const STANDINGS_HEADERS = ["Rank", "Player", "Points", "Wins", "Draws", "Losses", "Byes", "Buchholz", "Sonneborn-Berger"];
+  const STANDINGS_HEADERS = ["Rank", "Player", "Team", "Points", "Wins", "Draws", "Losses", "Byes", "Buchholz", "Sonneborn-Berger"];
   const PAIRING_HEADERS = ["Board", "White", "Black", "Result"];
 
   function fmtPts(v) { return v === Math.trunc(v) ? String(v) : String(v); }
   function standingsRows(s) {
-    return s.map((r) => [r.rank, r.player, r.points, r.wins, r.draws, r.losses, r.byes, r.buchholz, r.sonneborn_berger]);
+    return s.map((r) => [r.rank, r.player, r.team || "", r.points, r.wins, r.draws, r.losses, r.byes, r.buchholz, r.sonneborn_berger]);
   }
   function pairingRows(games, names) {
     return games.map((g) => g.black === null
@@ -248,10 +248,10 @@
   function standingsCsv(s) { return csv(STANDINGS_HEADERS, standingsRows(s)); }
   function standingsXlsx(s) { return makeXlsx([["Standings", [STANDINGS_HEADERS, ...standingsRows(s)]]]); }
   function standingsPdf(name, subtitle, s) {
-    const rows = s.map((r) => [String(r.rank), r.player, fmtPts(r.points), String(r.wins),
+    const rows = s.map((r) => [String(r.rank), r.player, r.team || "", fmtPts(r.points), String(r.wins),
       String(r.draws), String(r.losses), String(r.byes), fmtPts(r.buchholz), fmtPts(r.sonneborn_berger)]);
     return tablePdf(`${name} - Standings`, subtitle, STANDINGS_HEADERS, rows,
-      [1.0, 4.5, 1.3, 1.0, 1.1, 1.2, 1.0, 1.6, 2.0]);
+      [1.0, 3.6, 2.6, 1.3, 1.0, 1.1, 1.2, 1.0, 1.6, 2.0]);
   }
   function pairingsCsv(games, names) { return csv(PAIRING_HEADERS, pairingRows(games, names)); }
   function pairingsPdf(name, roundNo, games, names) {
@@ -274,7 +274,7 @@
       rounds_planned: store.tournament.num_rounds,
       rounds_generated: rounds.length,
       created_at: store.tournament.created_at,
-      players: store.players.map((p) => p.name),
+      players: store.players.map((p) => ({ name: p.name, team: p.team || "" })),
       results: {},
       final_standings: standings,
     };

@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS tournament (
 );
 CREATE TABLE IF NOT EXISTS players (
     id    INTEGER PRIMARY KEY AUTOINCREMENT,
-    name  TEXT NOT NULL UNIQUE COLLATE NOCASE
+    name  TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    team  TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS games (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -44,6 +45,10 @@ class TournamentDB:
         self.path = Path(path)
         with self._connect() as con:
             con.executescript(_SCHEMA)
+            # Migrate databases created before the team column existed.
+            cols = [r["name"] for r in con.execute("PRAGMA table_info(players)")]
+            if "team" not in cols:
+                con.execute("ALTER TABLE players ADD COLUMN team TEXT NOT NULL DEFAULT ''")
 
     def _connect(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.path)
@@ -53,8 +58,17 @@ class TournamentDB:
 
     # -- tournament lifecycle ------------------------------------------------
 
-    def create_tournament(self, name: str, num_rounds: int, player_names: list[str]) -> None:
-        """Create a fresh tournament, replacing any existing one."""
+    def create_tournament(self, name: str, num_rounds: int, players: list) -> None:
+        """Create a fresh tournament, replacing any existing one.
+
+        `players` accepts either plain name strings or {"name", "team"} dicts.
+        """
+        rows = []
+        for p in players:
+            if isinstance(p, str):
+                rows.append((p, ""))
+            else:
+                rows.append((p["name"], p.get("team", "")))
         with self._connect() as con:
             con.execute("DELETE FROM games")
             con.execute("DELETE FROM rounds")
@@ -64,10 +78,7 @@ class TournamentDB:
                 "INSERT INTO tournament (id, name, num_rounds, created_at) VALUES (1, ?, ?, ?)",
                 (name, num_rounds, datetime.now(timezone.utc).isoformat()),
             )
-            con.executemany(
-                "INSERT INTO players (name) VALUES (?)",
-                [(n,) for n in player_names],
-            )
+            con.executemany("INSERT INTO players (name, team) VALUES (?, ?)", rows)
 
     def has_tournament(self) -> bool:
         with self._connect() as con:
@@ -89,7 +100,7 @@ class TournamentDB:
 
     def get_players(self) -> list[dict]:
         with self._connect() as con:
-            rows = con.execute("SELECT id, name FROM players ORDER BY id").fetchall()
+            rows = con.execute("SELECT id, name, team FROM players ORDER BY id").fetchall()
             return [dict(r) for r in rows]
 
     # -- rounds and games --------------------------------------------------------

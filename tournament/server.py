@@ -38,7 +38,7 @@ class ApiError(Exception):
         self.status = status
 
 
-def _validate_setup(name: str, num_rounds, players: list[str]) -> tuple[str, int, list[str]]:
+def _validate_setup(name: str, num_rounds, players: list) -> tuple[str, int, list[dict]]:
     name = (name or "").strip()
     if not name:
         raise ApiError("Tournament name is required.")
@@ -46,13 +46,22 @@ def _validate_setup(name: str, num_rounds, players: list[str]) -> tuple[str, int
         num_rounds = int(num_rounds)
     except (TypeError, ValueError):
         raise ApiError("Number of rounds must be a whole number.")
-    cleaned = [re.sub(r"\s+", " ", (p or "").strip()) for p in players]
-    cleaned = [p for p in cleaned if p]
+    # Each entry may be a plain name string or a {"name", "team"} object.
+    cleaned: list[dict] = []
+    for item in players:
+        if isinstance(item, dict):
+            nm = re.sub(r"\s+", " ", (item.get("name") or "").strip())
+            tm = re.sub(r"\s+", " ", (item.get("team") or "").strip())
+        else:
+            nm = re.sub(r"\s+", " ", (item or "").strip())
+            tm = ""
+        if nm:
+            cleaned.append({"name": nm, "team": tm})
     if len(cleaned) < MIN_PLAYERS:
         raise ApiError(f"At least {MIN_PLAYERS} players are required.")
     if len(cleaned) > MAX_PLAYERS:
         raise ApiError(f"No more than {MAX_PLAYERS} players are supported.")
-    lowered = [p.lower() for p in cleaned]
+    lowered = [p["name"].lower() for p in cleaned]
     dupes = {p for p in lowered if lowered.count(p) > 1}
     if dupes:
         raise ApiError("Duplicate player names: " + ", ".join(sorted(dupes)))

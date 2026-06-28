@@ -124,9 +124,9 @@ function renderSetup() {
       <div class="card">
         <h2 style="margin-top:0">Players</h2>
         <table aria-label="Registered players">
-          <thead><tr><th class="num">#</th><th>Player</th></tr></thead>
+          <thead><tr><th class="num">#</th><th>Player</th><th>Team</th></tr></thead>
           <tbody>${state.players.map((p, i) =>
-            `<tr><td class="num">${i + 1}</td><td>${esc(p.name)}</td></tr>`).join("")}
+            `<tr><td class="num">${i + 1}</td><td>${esc(p.name)}</td><td>${esc(p.team || "")}</td></tr>`).join("")}
           </tbody>
         </table>
       </div>
@@ -157,9 +157,10 @@ function renderSetup() {
         <label class="required" for="t-rounds">Number of rounds</label>
         <input type="number" id="t-rounds" min="1" max="20" value="5" style="max-width:120px">
         <p class="helper">1–20 rounds (cannot exceed what the field size allows without rematches).</p>
-        <label class="required" for="t-players">Competitors — one name per line</label>
-        <textarea id="t-players" spellcheck="false" placeholder="John Smith&#10;Sarah Jones&#10;Mike Brown&#10;David Wilson"></textarea>
-        <p class="helper">2–500 players. Duplicate names are not allowed. <span id="player-count"></span></p>
+        <label class="required" for="t-players">Competitors — one per line</label>
+        <textarea id="t-players" spellcheck="false" placeholder="John Smith, Knights&#10;Sarah Jones, Bishops&#10;Mike Brown, Rooks&#10;David Wilson"></textarea>
+        <p class="helper">2–500 players, one per line. Optionally add a team after a comma:
+          <code>Player Name, Team</code>. Duplicate names are not allowed. <span id="player-count"></span></p>
         <div class="field-error" id="setup-error" role="alert"></div>
         <div class="actions">
           <button type="submit" class="btn btn-primary">Create tournament</button>
@@ -169,9 +170,17 @@ function renderSetup() {
     </div>`;
 
   const counter = $("#player-count");
-  const lines = () => $("#t-players").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  // Parse "Player Name, Team" lines into {name, team}; team optional.
+  const parsePlayers = () => $("#t-players").value.split("\n").map((line) => {
+    const t = line.trim();
+    if (!t) return null;
+    const i = t.indexOf(",");
+    return i === -1
+      ? { name: t, team: "" }
+      : { name: t.slice(0, i).trim(), team: t.slice(i + 1).trim() };
+  }).filter((p) => p && p.name);
   $("#t-players").addEventListener("input", () => {
-    counter.textContent = `Entered: ${lines().length}`;
+    counter.textContent = `Entered: ${parsePlayers().length}`;
   });
 
   $("#setup-form").addEventListener("submit", async (e) => {
@@ -188,7 +197,7 @@ function renderSetup() {
         body: JSON.stringify({
           name: $("#t-name").value,
           rounds: $("#t-rounds").value,
-          players: lines(),
+          players: parsePlayers(),
         }),
       });
       state = data;
@@ -351,7 +360,7 @@ function standingsTable(rows) {
   return `
     <table aria-label="Standings">
       <thead><tr>
-        <th class="num">Rank</th><th>Player</th><th class="num">Points</th>
+        <th class="num">Rank</th><th>Player</th><th>Team</th><th class="num">Points</th>
         <th class="num">Wins</th><th class="num">Draws</th><th class="num">Losses</th>
         <th class="num">Byes</th><th class="num" title="Sum of opponents' scores">Buchholz</th>
         <th class="num" title="Sonneborn-Berger">S-B</th>
@@ -361,6 +370,7 @@ function standingsTable(rows) {
           <tr class="${s.rank <= 3 ? "top-rank" : ""}">
             <td class="num">${s.rank}</td>
             <td>${esc(s.player)}</td>
+            <td>${esc(s.team || "")}</td>
             <td class="num">${fmtPts(s.points)}</td>
             <td class="num">${s.wins}</td>
             <td class="num">${s.draws}</td>

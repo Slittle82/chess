@@ -302,6 +302,20 @@ class TestStandings(unittest.TestCase):
         self.assertEqual(rows["Bob"]["byes"], 1)
         self.assertEqual(rows["Bob"]["wins"], 1)
 
+    def test_team_flows_into_standings(self):
+        players = [
+            {"id": 1, "name": "Alice", "team": "Knights"},
+            {"id": 2, "name": "Bob", "team": "Bishops"},
+        ]
+        results = [{"round": 1, "white": 1, "black": 2, "result": WHITE_WIN}]
+        rows = {r["player"]: r for r in compute_standings(players, results)}
+        self.assertEqual(rows["Alice"]["team"], "Knights")
+        self.assertEqual(rows["Bob"]["team"], "Bishops")
+
+    def test_missing_team_defaults_blank(self):
+        rows = compute_standings(self.players, self.results)
+        self.assertTrue(all(r["team"] == "" for r in rows))
+
     def test_undecided_games_ignored(self):
         results = self.results + [
             {"round": 3, "white": 1, "black": 4, "result": None},

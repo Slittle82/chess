@@ -33,6 +33,7 @@ class PlayerState:
     id: int
     name: str
     seed: int  # registration order, used as the final deterministic tiebreak
+    team: str = ""
     score: float = 0.0
     wins: int = 0
     draws: int = 0
@@ -61,7 +62,8 @@ def build_player_states(players: list[dict], results: list[dict]) -> dict[int, P
     Undecided games (result=None) are ignored.
     """
     states = {
-        p["id"]: PlayerState(id=p["id"], name=p["name"], seed=i)
+        p["id"]: PlayerState(id=p["id"], name=p["name"], seed=i,
+                             team=p.get("team", ""))
         for i, p in enumerate(players)
     }
     for game in sorted(results, key=lambda g: g["round"]):
@@ -318,6 +320,7 @@ def compute_standings(players: list[dict], results: list[dict]) -> list[dict]:
         {
             "id": st.id,
             "player": st.name,
+            "team": st.team,
             "points": st.score,
             "wins": st.wins,
             "draws": st.draws,

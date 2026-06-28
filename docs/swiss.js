@@ -50,9 +50,9 @@
 
   // ---- Player state --------------------------------------------------------
 
-  function newState(id, name, seed) {
+  function newState(id, name, seed, team) {
     return {
-      id, name, seed,
+      id, name, seed, team: team || "",
       score: 0, wins: 0, draws: 0, losses: 0, byes: 0,
       opponents: [], colors: [], games: [],
     };
@@ -69,7 +69,7 @@
 
   function buildPlayerStates(players, results) {
     const states = {};
-    players.forEach((p, i) => { states[p.id] = newState(p.id, p.name, i); });
+    players.forEach((p, i) => { states[p.id] = newState(p.id, p.name, i, p.team); });
     const ordered = results.slice().sort((a, b) => a.round - b.round);
     for (const game of ordered) {
       const result = game.result;
@@ -256,7 +256,7 @@
     }
 
     const rows = list.map((st) => ({
-      id: st.id, player: st.name, points: st.score,
+      id: st.id, player: st.name, team: st.team, points: st.score,
       wins: st.wins, draws: st.draws, losses: st.losses, byes: st.byes,
       buchholz: round2(buchholz[st.id]),
       sonneborn_berger: round2(sonneborn[st.id]),

@@ -15,8 +15,8 @@ import zipfile
 from .pdfgen import table_pdf
 from .xlsxgen import make_xlsx
 
-STANDINGS_HEADERS = ["Rank", "Player", "Points", "Wins", "Draws", "Losses",
-                     "Byes", "Buchholz", "Sonneborn-Berger"]
+STANDINGS_HEADERS = ["Rank", "Player", "Team", "Points", "Wins", "Draws",
+                     "Losses", "Byes", "Buchholz", "Sonneborn-Berger"]
 PAIRING_HEADERS = ["Board", "White", "Black", "Result"]
 
 
@@ -27,8 +27,8 @@ def _fmt_pts(value: float) -> str:
 
 def _standings_rows(standings: list[dict]) -> list[list]:
     return [
-        [s["rank"], s["player"], s["points"], s["wins"], s["draws"],
-         s["losses"], s["byes"], s["buchholz"], s["sonneborn_berger"]]
+        [s["rank"], s["player"], s.get("team", ""), s["points"], s["wins"],
+         s["draws"], s["losses"], s["byes"], s["buchholz"], s["sonneborn_berger"]]
         for s in standings
     ]
 
@@ -66,14 +66,14 @@ def standings_xlsx(standings: list[dict]) -> bytes:
 
 def standings_pdf(tournament_name: str, subtitle: str, standings: list[dict]) -> bytes:
     rows = [
-        [str(s["rank"]), s["player"], _fmt_pts(s["points"]), str(s["wins"]),
-         str(s["draws"]), str(s["losses"]), str(s["byes"]),
+        [str(s["rank"]), s["player"], s.get("team", ""), _fmt_pts(s["points"]),
+         str(s["wins"]), str(s["draws"]), str(s["losses"]), str(s["byes"]),
          _fmt_pts(s["buchholz"]), _fmt_pts(s["sonneborn_berger"])]
         for s in standings
     ]
     return table_pdf(f"{tournament_name} - Standings", subtitle,
                      STANDINGS_HEADERS, rows,
-                     [1.0, 4.5, 1.3, 1.0, 1.1, 1.2, 1.0, 1.6, 2.0])
+                     [1.0, 3.6, 2.6, 1.3, 1.0, 1.1, 1.2, 1.0, 1.6, 2.0])
 
 
 # -- pairings -----------------------------------------------------------------
@@ -101,7 +101,7 @@ def tournament_zip(tournament: dict, players: list[dict], rounds: list[dict],
         "rounds_planned": tournament["num_rounds"],
         "rounds_generated": len(rounds),
         "created_at": tournament["created_at"],
-        "players": [p["name"] for p in players],
+        "players": [{"name": p["name"], "team": p.get("team", "")} for p in players],
         "results": {
             f"round_{n}": [
                 {
