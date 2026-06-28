@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swiss Tournament Manager</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="sidebar" aria-label="Main navigation">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M9 18h6M10 18c0-3-2-4.5-2-8a4 4 0 0 1 8 0c0 3.5-2 5-2 8"/><path d="M12 3v2"/></svg>
+      <span>Swiss Manager</span>
+    </div>
+    <button class="nav-btn" data-view="setup">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span class="nav-label">Setup</span>
+    </button>
+    <button class="nav-btn" data-view="pairings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>
+      <span class="nav-label">Pairings</span>
+    </button>
+    <button class="nav-btn" data-view="results">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      <span class="nav-label">Results</span>
+    </button>
+    <button class="nav-btn" data-view="standings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+      <span class="nav-label">Standings</span>
+    </button>
+    <button class="nav-btn" data-view="history">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>
+      <span class="nav-label">History</span>
+    </button>
+    <button class="nav-btn" data-view="export">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+      <span class="nav-label">Export</span>
+    </button>
+  </nav>
+
+  <main>
+    <div id="banner-area" aria-live="polite"></div>
+
+    <section id="view-setup" class="view" aria-labelledby="setup-title">
+      <h1 id="setup-title">Tournament Setup</h1>
+      <p class="subtitle">Create a tournament and enter the competitors.</p>
+      <div id="setup-content"></div>
+    </section>
+
+    <section id="view-pairings" class="view" aria-labelledby="pairings-title">
+      <h1 id="pairings-title">Pairings</h1>
+      <p class="subtitle" id="pairings-subtitle">Current round pairings.</p>
+      <div id="pairings-content"></div>
+    </section>
+
+    <section id="view-results" class="view" aria-labelledby="results-title">
+      <h1 id="results-title">Results</h1>
+      <p class="subtitle">Enter the result for each board, then generate the next round.</p>
+      <div id="results-content"></div>
+    </section>
+
+    <section id="view-standings" class="view" aria-labelledby="standings-title">
+      <h1 id="standings-title">Standings</h1>
+      <p class="subtitle">Ranked by points, then Buchholz, Sonneborn-Berger, wins, name.</p>
+      <div id="standings-content"></div>
+    </section>
+
+    <section id="view-history" class="view" aria-labelledby="history-title">
+      <h1 id="history-title">History</h1>
+      <p class="subtitle">Every round, every result. Previous results can be edited here.</p>
+      <div id="history-content"></div>
+    </section>
+
+    <section id="view-export" class="view" aria-labelledby="export-title">
+      <h1 id="export-title">Export</h1>
+      <p class="subtitle">All reports are generated in your browser — nothing is uploaded.</p>
+      <div id="export-content"></div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="swiss.js"></script>
+<script src="store.js"></script>
+<script src="exports.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

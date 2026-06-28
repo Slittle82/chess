@@ -1,0 +1,159 @@
+"""SQLite persistence for a single tournament.
+
+Every mutating function opens a connection, commits, and closes — so each
+user action is durably saved the moment it happens. The database is a
+single file (tournament.db) next to the application; no server required.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "tournament.db"
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS tournament (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    name        TEXT NOT NULL,
+    num_rounds  INTEGER NOT NULL,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS players (
+    id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    name  TEXT NOT NULL UNIQUE COLLATE NOCASE
+);
+CREATE TABLE IF NOT EXISTS games (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    round  INTEGER NOT NULL,
+    board  INTEGER,                -- NULL for the bye "game"
+    white  INTEGER NOT NULL REFERENCES players(id),
+    black  INTEGER REFERENCES players(id),  -- NULL for a bye
+    result TEXT                    -- '1-0' | '0-1' | '1/2-1/2' | 'BYE' | NULL
+);
+CREATE TABLE IF NOT EXISTS rounds (
+    number    INTEGER PRIMARY KEY,
+    finalized INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+
+class TournamentDB:
+    def __init__(self, path: Path | str = DEFAULT_DB_PATH):
+        self.path = Path(path)
+        with self._connect() as con:
+            con.executescript(_SCHEMA)
+
+    def _connect(self) -> sqlite3.Connection:
+        con = sqlite3.connect(self.path)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA foreign_keys = ON")
+        return con
+
+    # -- tournament lifecycle ------------------------------------------------
+
+    def create_tournament(self, name: str, num_rounds: int, player_names: list[str]) -> None:
+        """Create a fresh tournament, replacing any existing one."""
+        with self._connect() as con:
+            con.execute("DELETE FROM games")
+            con.execute("DELETE FROM rounds")
+            con.execute("DELETE FROM players")
+            con.execute("DELETE FROM tournament")
+            con.execute(
+                "INSERT INTO tournament (id, name, num_rounds, created_at) VALUES (1, ?, ?, ?)",
+                (name, num_rounds, datetime.now(timezone.utc).isoformat()),
+            )
+            con.executemany(
+                "INSERT INTO players (name) VALUES (?)",
+                [(n,) for n in player_names],
+            )
+
+    def has_tournament(self) -> bool:
+        with self._connect() as con:
+            return con.execute("SELECT 1 FROM tournament").fetchone() is not None
+
+    def get_tournament(self) -> dict | None:
+        with self._connect() as con:
+            row = con.execute("SELECT * FROM tournament").fetchone()
+            return dict(row) if row else None
+
+    def delete_tournament(self) -> None:
+        with self._connect() as con:
+            con.execute("DELETE FROM games")
+            con.execute("DELETE FROM rounds")
+            con.execute("DELETE FROM players")
+            con.execute("DELETE FROM tournament")
+
+    # -- players ---------------------------------------------------------------
+
+    def get_players(self) -> list[dict]:
+        with self._connect() as con:
+            rows = con.execute("SELECT id, name FROM players ORDER BY id").fetchall()
+            return [dict(r) for r in rows]
+
+    # -- rounds and games --------------------------------------------------------
+
+    def save_round(self, number: int, boards: list[tuple[int, int]], bye: int | None) -> None:
+        """Persist generated pairings for a round (results initially empty)."""
+        with self._connect() as con:
+            con.execute("INSERT INTO rounds (number, finalized) VALUES (?, 0)", (number,))
+            con.executemany(
+                "INSERT INTO games (round, board, white, black, result) VALUES (?, ?, ?, ?, NULL)",
+                [(number, i + 1, w, b) for i, (w, b) in enumerate(boards)],
+            )
+            if bye is not None:
+                con.execute(
+                    "INSERT INTO games (round, board, white, black, result) VALUES (?, NULL, ?, NULL, 'BYE')",
+                    (number, bye),
+                )
+
+    def get_rounds(self) -> list[dict]:
+        with self._connect() as con:
+            rows = con.execute("SELECT number, finalized FROM rounds ORDER BY number").fetchall()
+            return [dict(r) for r in rows]
+
+    def current_round(self) -> int:
+        """Highest generated round number, or 0 if none."""
+        with self._connect() as con:
+            row = con.execute("SELECT MAX(number) AS n FROM rounds").fetchone()
+            return row["n"] or 0
+
+    def get_games(self, round_no: int | None = None) -> list[dict]:
+        sql = ("SELECT id, round, board, white, black, result FROM games "
+               "ORDER BY round, board IS NULL, board")
+        params: tuple = ()
+        if round_no is not None:
+            sql = sql.replace("FROM games", "FROM games WHERE round = ?")
+            params = (round_no,)
+        with self._connect() as con:
+            return [dict(r) for r in con.execute(sql, params).fetchall()]
+
+    def set_result(self, game_id: int, result: str | None) -> bool:
+        """Set or clear a game result. Bye rows cannot be changed."""
+        with self._connect() as con:
+            cur = con.execute(
+                "UPDATE games SET result = ? WHERE id = ? AND black IS NOT NULL",
+                (result, game_id),
+            )
+            return cur.rowcount > 0
+
+    def finalize_round(self, number: int) -> None:
+        with self._connect() as con:
+            con.execute("UPDATE rounds SET finalized = 1 WHERE number = ?", (number,))
+
+    def round_complete(self, number: int) -> bool:
+        """True when every non-bye game in the round has a result."""
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT COUNT(*) AS open FROM games WHERE round = ? AND result IS NULL",
+                (number,),
+            ).fetchone()
+            return row["open"] == 0
+
+    def delete_rounds_after(self, number: int) -> int:
+        """Drop all rounds beyond `number` (used when past results change)."""
+        with self._connect() as con:
+            cur = con.execute("DELETE FROM games WHERE round > ?", (number,))
+            con.execute("DELETE FROM rounds WHERE number > ?", (number,))
+            return cur.rowcount

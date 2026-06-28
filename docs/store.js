@@ -1,0 +1,216 @@
+/* Browser persistence + tournament orchestration (GitHub Pages version).
+
+   Mirrors tournament/db.py + the request handlers in tournament/server.py,
+   but stores everything in localStorage instead of SQLite. Every mutating
+   call saves immediately, so data survives a page reload. All functions
+   return the same "state" shape the UI expects, and throw Error (with a
+   user-facing message) on validation problems — matching the API server.
+*/
+(function (root) {
+  "use strict";
+  const Swiss = root.Swiss;
+
+  const KEY = "swiss_tournament_v1";
+  const MAX_PLAYERS = 500;
+  const MIN_PLAYERS = 2;
+  const MAX_ROUNDS = 20;
+
+  function emptyStore() {
+    return { tournament: null, players: [], games: [], rounds: [], nextId: 1 };
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      return raw ? JSON.parse(raw) : emptyStore();
+    } catch (e) {
+      return emptyStore();
+    }
+  }
+  function save(store) { localStorage.setItem(KEY, JSON.stringify(store)); }
+
+  // ---- helpers mirroring db.py --------------------------------------------
+
+  function currentRound(store) {
+    return store.rounds.reduce((m, r) => Math.max(m, r.number), 0);
+  }
+  function roundComplete(store, number) {
+    return store.games
+      .filter((g) => g.round === number && g.black !== null)
+      .every((g) => g.result);
+  }
+  function gamesByRound(store, number) {
+    return store.games
+      .filter((g) => g.round === number)
+      .sort((a, b) => (a.board === null) - (b.board === null) || (a.board - b.board));
+  }
+
+  // ---- validation (mirrors server._validate_setup) ------------------------
+
+  function validateSetup(name, rounds, players) {
+    name = (name || "").trim();
+    if (!name) throw new Error("Tournament name is required.");
+    rounds = parseInt(rounds, 10);
+    if (Number.isNaN(rounds)) throw new Error("Number of rounds must be a whole number.");
+    let cleaned = (players || []).map((p) => (p || "").trim().replace(/\s+/g, " ")).filter(Boolean);
+    if (cleaned.length < MIN_PLAYERS) throw new Error(`At least ${MIN_PLAYERS} players are required.`);
+    if (cleaned.length > MAX_PLAYERS) throw new Error(`No more than ${MAX_PLAYERS} players are supported.`);
+    const lowered = cleaned.map((p) => p.toLowerCase());
+    const dupes = [...new Set(lowered.filter((p, i) => lowered.indexOf(p) !== i))];
+    if (dupes.length) throw new Error("Duplicate player names: " + dupes.sort().join(", "));
+    const maxRounds = Math.min(MAX_ROUNDS, cleaned.length % 2 ? cleaned.length : cleaned.length - 1);
+    if (rounds < 1 || rounds > maxRounds) {
+      throw new Error(`Rounds must be between 1 and ${maxRounds} for ${cleaned.length} players.`);
+    }
+    return { name, rounds, players: cleaned };
+  }
+
+  // ---- state assembly (mirrors server._state) -----------------------------
+
+  function buildState(store) {
+    if (!store.tournament) return { tournament: null };
+    const current = currentRound(store);
+    const standings = Swiss.computeStandings(store.players, store.games);
+    return {
+      tournament: store.tournament,
+      players: store.players,
+      rounds: store.rounds,
+      current_round: current,
+      current_complete: current ? roundComplete(store, current) : false,
+      games: store.games,
+      standings,
+    };
+  }
+
+  // ---- mutations -----------------------------------------------------------
+
+  function createTournament(body) {
+    const store = load();
+    if (store.tournament) {
+      throw new Error("A tournament already exists. Delete it first (Setup page) to start a new one.");
+    }
+    const { name, rounds, players } = validateSetup(body.name, body.rounds, body.players);
+    const fresh = emptyStore();
+    fresh.tournament = { name, num_rounds: rounds, created_at: new Date().toISOString() };
+    fresh.players = players.map((n, i) => ({ id: i + 1, name: n }));
+    fresh.nextId = 1;
+    save(fresh);
+    return buildState(fresh);
+  }
+
+  function deleteTournament() {
+    save(emptyStore());
+    return buildState(emptyStore());
+  }
+
+  function saveRound(store, number, boards, bye) {
+    store.rounds.push({ number, finalized: 0 });
+    boards.forEach(([w, b], i) => {
+      store.games.push({ id: store.nextId++, round: number, board: i + 1, white: w, black: b, result: null });
+    });
+    if (bye !== null && bye !== undefined) {
+      store.games.push({ id: store.nextId++, round: number, board: null, white: bye, black: null, result: "BYE" });
+    }
+  }
+
+  function nextRound() {
+    const store = load();
+    if (!store.tournament) throw new Error("No tournament exists yet.");
+    const current = currentRound(store);
+    if (current >= store.tournament.num_rounds) {
+      throw new Error("All rounds have already been generated.");
+    }
+    if (current && !roundComplete(store, current)) {
+      throw new Error(`Enter all results for round ${current} before generating the next round.`);
+    }
+    if (current) {
+      const r = store.rounds.find((x) => x.number === current);
+      if (r) r.finalized = 1;
+    }
+    const states = Swiss.buildPlayerStates(store.players, store.games);
+    const pairing = Swiss.pairRound(states, Swiss.makeRng());
+    saveRound(store, current + 1, pairing.boards, pairing.bye);
+    save(store);
+    const state = buildState(store);
+    state.warnings = pairing.warnings;
+    return state;
+  }
+
+  function setResult(body) {
+    const store = load();
+    const result = body.result;
+    if (result !== null && result !== undefined && !Swiss.VALID_RESULTS.includes(result)) {
+      throw new Error("Result must be 1-0, 0-1 or 1/2-1/2.");
+    }
+    const game = store.games.find((g) => g.id === body.game_id);
+    if (!game) throw new Error("Unknown game.");
+    if (game.black === null) throw new Error("A bye result cannot be changed.");
+    game.result = result === undefined ? null : result;
+    save(store);
+    const state = buildState(store);
+    if (game.round < currentRound(store)) {
+      state.warnings = [
+        `Round ${game.round} was edited. Standings are recalculated automatically, ` +
+        `but rounds after ${game.round} were paired using the old results.`,
+      ];
+    }
+    return state;
+  }
+
+  function truncateRounds(body) {
+    const store = load();
+    const after = parseInt(body.after, 10);
+    if (Number.isNaN(after) || after < 1 || after > currentRound(store)) {
+      throw new Error("Invalid round number.");
+    }
+    store.games = store.games.filter((g) => g.round <= after);
+    store.rounds = store.rounds.filter((r) => r.number <= after);
+    save(store);
+    return buildState(store);
+  }
+
+  // ---- sample tournament (mirrors tournament/sample.py) --------------------
+
+  function loadSample() {
+    const store = load();
+    if (store.tournament) {
+      throw new Error("Delete the current tournament before loading the sample.");
+    }
+    const NAMES = ["John Smith", "Sarah Jones", "Mike Brown", "David Wilson",
+      "Emma Taylor", "James Lee", "Olivia Clark", "Daniel Harris", "Sophie Walker"];
+    const fresh = emptyStore();
+    fresh.tournament = {
+      name: "Springfield Club Championship (Sample)",
+      num_rounds: 5,
+      created_at: new Date().toISOString(),
+    };
+    fresh.players = NAMES.map((n, i) => ({ id: i + 1, name: n }));
+    const rng = Swiss.makeRng(2026);
+    for (let round = 1; round <= 2; round++) {
+      const states = Swiss.buildPlayerStates(fresh.players, fresh.games);
+      const pairing = Swiss.pairRound(states, rng);
+      saveRound(fresh, round, pairing.boards, pairing.bye);
+      for (const g of gamesByRound(fresh, round)) {
+        if (g.black === null) continue;
+        g.result = rng.choices([Swiss.WHITE_WIN, Swiss.BLACK_WIN, Swiss.DRAW], [40, 35, 25]);
+      }
+      const r = fresh.rounds.find((x) => x.number === round);
+      if (r) r.finalized = 1;
+    }
+    const states = Swiss.buildPlayerStates(fresh.players, fresh.games);
+    const pairing = Swiss.pairRound(states, rng);
+    saveRound(fresh, 3, pairing.boards, pairing.bye);
+    save(fresh);
+    return buildState(fresh);
+  }
+
+  // Read-only snapshot for exports.
+  function snapshot() { return load(); }
+
+  root.Store = {
+    getState() { return buildState(load()); },
+    createTournament, deleteTournament, loadSample,
+    nextRound, setResult, truncateRounds,
+    snapshot, gamesByRound,
+  };
+})(window);
