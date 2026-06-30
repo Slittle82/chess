@@ -271,9 +271,28 @@
     return rows;
   }
 
+  // Annotate standings with `movement` versus the previous round (places
+  // gained: + up, - down, null when there is no earlier round to compare).
+  function addRankMovement(standings, players, results) {
+    const roundsWithResults = new Set(results.filter((g) => g.result).map((g) => g.round));
+    if (roundsWithResults.size < 2) {
+      standings.forEach((r) => { r.movement = null; });
+      return standings;
+    }
+    const last = Math.max(...roundsWithResults);
+    const prior = results.filter((g) => g.round < last);
+    const prevRank = {};
+    computeStandings(players, prior).forEach((r) => { prevRank[r.id] = r.rank; });
+    standings.forEach((r) => {
+      const before = prevRank[r.id];
+      r.movement = before === undefined ? null : before - r.rank;
+    });
+    return standings;
+  }
+
   const api = {
     WHITE_WIN, BLACK_WIN, DRAW, BYE, VALID_RESULTS,
-    makeRng, buildPlayerStates, pairRound, computeStandings,
+    makeRng, buildPlayerStates, pairRound, computeStandings, addRankMovement,
     assignColors, rankingOrder,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

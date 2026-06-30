@@ -228,6 +228,19 @@ input:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visib
 .badge-done { background: #DCFCE7; color: var(--color-success); }
 .badge-bye  { background: var(--color-muted); color: var(--color-muted-text); }
 
+/* Rank-movement indicator in standings */
+.move {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.move-up { color: var(--color-success); }
+.move-down { color: var(--color-destructive); }
+.move-same { color: var(--color-muted-text); }
+
 .banner {
   display: flex;
   gap: 10px;

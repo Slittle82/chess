@@ -77,6 +77,7 @@
     if (!store.tournament) return { tournament: null };
     const current = currentRound(store);
     const standings = Swiss.computeStandings(store.players, store.games);
+    Swiss.addRankMovement(standings, store.players, store.games);
     return {
       tournament: store.tournament,
       players: store.players,

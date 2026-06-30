@@ -338,3 +338,26 @@ def compute_standings(players: list[dict], results: list[dict]) -> list[dict]:
     for rank, row in enumerate(rows, start=1):
         row["rank"] = rank
     return rows
+
+
+def add_rank_movement(standings: list[dict], players: list[dict],
+                      results: list[dict]) -> list[dict]:
+    """Annotate each standings row with `movement` versus the previous round.
+
+    `movement` is the number of places gained (positive = moved up, negative =
+    dropped) compared to the standings as they stood before the most recent
+    round with any results. It is None when there is no earlier round to
+    compare against (e.g. during/after round 1).
+    """
+    rounds_with_results = {g["round"] for g in results if g.get("result")}
+    if len(rounds_with_results) < 2:
+        for row in standings:
+            row["movement"] = None
+        return standings
+    last = max(rounds_with_results)
+    prior = [g for g in results if g["round"] < last]
+    prev_rank = {row["id"]: row["rank"] for row in compute_standings(players, prior)}
+    for row in standings:
+        before = prev_rank.get(row["id"])
+        row["movement"] = (before - row["rank"]) if before is not None else None
+    return standings

@@ -180,6 +180,7 @@ class TournamentHandler(BaseHTTPRequestHandler):
         games = self.db.get_games()
         current = self.db.current_round()
         standings = swiss.compute_standings(players, games)
+        swiss.add_rank_movement(standings, players, games)
         return {
             "tournament": {"name": t["name"], "num_rounds": t["num_rounds"],
                            "created_at": t["created_at"]},

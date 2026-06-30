@@ -20,6 +20,18 @@ const RESULTS = [
 ];
 
 function fmtPts(v) { return v === Math.trunc(v) ? String(v) : v.toFixed(1); }
+
+const ARROW_UP = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+const ARROW_DOWN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>';
+
+/* Rank-movement indicator: m>0 up, m<0 down, m===0 same, null = no prior round. */
+function movementCell(m) {
+  if (m === null || m === undefined) return "";
+  if (m > 0) return `<span class="move move-up" aria-label="up ${m}">${ARROW_UP}${m}</span>`;
+  if (m < 0) return `<span class="move move-down" aria-label="down ${-m}">${ARROW_DOWN}${-m}</span>`;
+  return '<span class="move move-same" aria-label="no change">–</span>';
+}
+
 function playerName(id) {
   const p = (state.players || []).find((p) => p.id === id);
   return p ? p.name : "?";
@@ -341,7 +353,9 @@ function standingsTable(rows) {
   return `
     <table aria-label="Standings">
       <thead><tr>
-        <th class="num">Rank</th><th>Player</th><th>Team</th><th class="num">Points</th>
+        <th class="num">Rank</th>
+        <th class="num" title="Places moved since the previous round">+/−</th>
+        <th>Player</th><th>Team</th><th class="num">Points</th>
         <th class="num">Wins</th><th class="num">Draws</th><th class="num">Losses</th>
         <th class="num">Byes</th><th class="num" title="Sum of opponents' scores">Buchholz</th>
         <th class="num" title="Sonneborn-Berger">S-B</th>
@@ -350,6 +364,7 @@ function standingsTable(rows) {
         ${rows.map((s) => `
           <tr class="${s.rank <= 3 ? "top-rank" : ""}">
             <td class="num">${s.rank}</td>
+            <td class="num">${movementCell(s.movement)}</td>
             <td>${esc(s.player)}</td>
             <td>${esc(s.team || "")}</td>
             <td class="num">${fmtPts(s.points)}</td>

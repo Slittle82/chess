@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tournament import swiss
 from tournament.swiss import (
     BYE, DRAW, WHITE_WIN, BLACK_WIN,
-    build_player_states, compute_standings, pair_round,
+    add_rank_movement, build_player_states, compute_standings, pair_round,
 )
 
 
@@ -330,6 +330,54 @@ class TestStandings(unittest.TestCase):
         rows = {r["player"]: r for r in compute_standings(self.players, edited)}
         self.assertEqual(rows["Alice"]["points"], 1.0)
         self.assertEqual(rows["Bob"]["points"], 2.0)
+
+
+class TestRankMovement(unittest.TestCase):
+    def setUp(self):
+        self.players = [
+            {"id": 1, "name": "Alice"}, {"id": 2, "name": "Bob"},
+            {"id": 3, "name": "Carol"}, {"id": 4, "name": "Dave"},
+        ]
+
+    def test_no_movement_in_first_round(self):
+        results = [
+            {"round": 1, "white": 1, "black": 2, "result": WHITE_WIN},
+            {"round": 1, "white": 3, "black": 4, "result": WHITE_WIN},
+        ]
+        standings = compute_standings(self.players, results)
+        add_rank_movement(standings, self.players, results)
+        self.assertTrue(all(r["movement"] is None for r in standings))
+
+    def test_movement_reflects_rank_change(self):
+        # After R1 (ranks): Alice 1, Carol 2, Bob 3, Dave 4.
+        # R2 (no rematch): Carol beats Alice, Dave beats Bob.
+        # Final ranks: Carol 1, Alice 2, Dave 3, Bob 4.
+        results = [
+            {"round": 1, "white": 1, "black": 2, "result": WHITE_WIN},  # Alice beats Bob
+            {"round": 1, "white": 3, "black": 4, "result": WHITE_WIN},  # Carol beats Dave
+            {"round": 2, "white": 3, "black": 1, "result": WHITE_WIN},  # Carol beats Alice
+            {"round": 2, "white": 4, "black": 2, "result": WHITE_WIN},  # Dave beats Bob
+        ]
+        standings = compute_standings(self.players, results)
+        add_rank_movement(standings, self.players, results)
+        move = {r["player"]: r["movement"] for r in standings}
+        self.assertGreater(move["Carol"], 0)  # 2 -> 1
+        self.assertGreater(move["Dave"], 0)   # 4 -> 3
+        self.assertLess(move["Alice"], 0)     # 1 -> 2
+        self.assertLess(move["Bob"], 0)       # 3 -> 4
+        self.assertEqual(sum(move.values()), 0)  # movements always net to zero
+
+    def test_unchanged_leader_has_zero_movement(self):
+        results = [
+            {"round": 1, "white": 1, "black": 2, "result": WHITE_WIN},
+            {"round": 1, "white": 3, "black": 4, "result": DRAW},
+            {"round": 2, "white": 1, "black": 3, "result": WHITE_WIN},
+            {"round": 2, "white": 2, "black": 4, "result": WHITE_WIN},
+        ]
+        standings = compute_standings(self.players, results)
+        add_rank_movement(standings, self.players, results)
+        move = {r["player"]: r["movement"] for r in standings}
+        self.assertEqual(move["Alice"], 0)  # led after R1 and still leads
 
 
 class TestFullTournamentInvariants(unittest.TestCase):
