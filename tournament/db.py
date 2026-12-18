@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS tournament (
 CREATE TABLE IF NOT EXISTS players (
     id    INTEGER PRIMARY KEY AUTOINCREMENT,
     name  TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    team  TEXT NOT NULL DEFAULT ''
+    team  TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active'  -- 'active' | 'paused' | 'withdrawn'
 );
 CREATE TABLE IF NOT EXISTS games (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -49,6 +50,8 @@ class TournamentDB:
             cols = [r["name"] for r in con.execute("PRAGMA table_info(players)")]
             if "team" not in cols:
                 con.execute("ALTER TABLE players ADD COLUMN team TEXT NOT NULL DEFAULT ''")
+            if "status" not in cols:
+                con.execute("ALTER TABLE players ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
 
     def _connect(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.path)
@@ -100,8 +103,41 @@ class TournamentDB:
 
     def get_players(self) -> list[dict]:
         with self._connect() as con:
-            rows = con.execute("SELECT id, name, team FROM players ORDER BY id").fetchall()
+            rows = con.execute(
+                "SELECT id, name, team, status FROM players ORDER BY id").fetchall()
             return [dict(r) for r in rows]
+
+    def add_player(self, name: str, team: str = "") -> int:
+        """Register a player (also allowed after rounds have started)."""
+        with self._connect() as con:
+            cur = con.execute("INSERT INTO players (name, team) VALUES (?, ?)", (name, team))
+            return cur.lastrowid
+
+    def update_player(self, player_id: int, name: str, team: str) -> bool:
+        """Correct a player's name/team. Games reference ids, so history follows."""
+        with self._connect() as con:
+            cur = con.execute("UPDATE players SET name = ?, team = ? WHERE id = ?",
+                              (name, team, player_id))
+            return cur.rowcount > 0
+
+    def set_player_status(self, player_id: int, status: str) -> bool:
+        with self._connect() as con:
+            cur = con.execute("UPDATE players SET status = ? WHERE id = ?",
+                              (status, player_id))
+            return cur.rowcount > 0
+
+    def player_has_games(self, player_id: int) -> bool:
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT 1 FROM games WHERE white = ? OR black = ? LIMIT 1",
+                (player_id, player_id)).fetchone()
+            return row is not None
+
+    def delete_player(self, player_id: int) -> bool:
+        """Remove a player who has never been paired (e.g. added by mistake)."""
+        with self._connect() as con:
+            cur = con.execute("DELETE FROM players WHERE id = ?", (player_id,))
+            return cur.rowcount > 0
 
     # -- rounds and games --------------------------------------------------------
 

@@ -274,7 +274,9 @@
       rounds_planned: store.tournament.num_rounds,
       rounds_generated: rounds.length,
       created_at: store.tournament.created_at,
-      players: store.players.map((p) => ({ name: p.name, team: p.team || "" })),
+      players: store.players.map((p) => ({
+        name: p.name, team: p.team || "", status: p.status || "active",
+      })),
       results: {},
       final_standings: standings,
     };

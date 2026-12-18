@@ -294,6 +294,21 @@ details.round summary {
   padding: 8px 4px;
 }
 
+/* ---- Player management (Setup page) ---- */
+
+.btn-sm { min-height: 36px; padding: 4px 12px; font-size: 14px; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.badge-active    { background: #DCFCE7; color: var(--color-success); }
+.badge-paused    { background: #FEF3C7; color: #92400E; }
+.badge-withdrawn { background: #FEE2E2; color: #991B1B; }
+.name-badge { margin-left: 6px; font-size: 12px; padding: 1px 8px; vertical-align: 1px; }
+tr.inactive td { color: var(--color-muted-text); }
+input.input-inline { padding: 6px 8px; max-width: 260px; }
+.add-player { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.add-player > div { flex: 1 1 220px; max-width: 320px; }
+.add-player label { margin-top: 0; }
+.kpi .value .of { font-size: 14px; font-weight: 600; color: var(--color-muted-text); }
+
 .view { display: none; }
 .view.active { display: block; }
 

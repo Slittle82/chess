@@ -106,14 +106,174 @@ function kpis() {
   const done = (state.rounds || []).filter((r) =>
     (state.games || []).filter((g) => g.round === r.number && g.black !== null)
       .every((g) => g.result)).length;
+  const active = state.players.filter((p) => playerStatus(p) === "active").length;
   return `
     <div class="kpis">
       <div class="kpi"><div class="label">Tournament</div><div class="value" style="font-size:16px">${esc(t.name)}</div></div>
-      <div class="kpi"><div class="label">Players</div><div class="value">${state.players.length}</div></div>
+      <div class="kpi"><div class="label">Active players</div><div class="value">${active}${active !== state.players.length ? `<span class="of"> of ${state.players.length}</span>` : ""}</div></div>
       <div class="kpi"><div class="label">Current round</div><div class="value">${state.current_round} / ${t.num_rounds}</div></div>
       <div class="kpi"><div class="label">Completed rounds</div><div class="value">${done}</div></div>
       <div class="kpi"><div class="label">Remaining rounds</div><div class="value">${t.num_rounds - state.current_round}</div></div>
     </div>`;
+}
+
+
+const PLAYER_STORE_OPS = {
+  add: "addPlayer", update: "updatePlayer", status: "setPlayerStatus", remove: "removePlayer",
+};
+/* Run a player mutation; resolves true on success (errors are toasted). */
+function playerOp(op, body, okMessage) {
+  return Promise.resolve(act(() => Store[PLAYER_STORE_OPS[op]](body), okMessage));
+}
+
+// ---- Players: edit names, late entries, pause / withdraw ----
+
+const STATUS_LABEL = { active: "Active", paused: "Paused", withdrawn: "Withdrawn" };
+let editingPlayerId = null;
+
+function playerStatus(p) { return (p && p.status) || "active"; }
+
+/* Small badge after a name for paused / withdrawn players (nothing if active). */
+function statusBadge(status) {
+  if (!status || status === "active") return "";
+  return ` <span class="badge badge-${status} name-badge">${STATUS_LABEL[status]}</span>`;
+}
+
+function playerLabel(id) {
+  const p = (state.players || []).find((x) => x.id === id);
+  return p ? esc(p.name) + statusBadge(playerStatus(p)) : "?";
+}
+
+function hasGames(id) {
+  return (state.games || []).some((g) => g.white === id || g.black === id);
+}
+
+function playerRow(p, i) {
+  const status = playerStatus(p);
+  const badge = `<span class="badge badge-${status}">${STATUS_LABEL[status]}</span>`;
+  if (p.id === editingPlayerId) {
+    return `
+      <tr>
+        <td class="num">${i + 1}</td>
+        <td><input type="text" class="input-inline" id="edit-name" value="${esc(p.name)}" maxlength="120" autocomplete="off" aria-label="Player name"></td>
+        <td><input type="text" class="input-inline" id="edit-team" value="${esc(p.team || "")}" maxlength="120" autocomplete="off" aria-label="Team"></td>
+        <td>${badge}</td>
+        <td><div class="row-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-op="save" data-id="${p.id}">Save</button>
+          <button type="button" class="btn btn-outline btn-sm" data-op="cancel" data-id="${p.id}">Cancel</button>
+        </div></td>
+      </tr>`;
+  }
+  const btn = (op, label, cls) => `<button type="button" class="btn ${cls || "btn-outline"} btn-sm"
+      data-op="${op}" data-id="${p.id}" aria-label="${label} ${esc(p.name)}">${label}</button>`;
+  const buttons = [btn("edit", "Edit")];
+  if (status === "active") buttons.push(btn("pause", "Pause"), btn("withdraw", "Withdraw", "btn-danger"));
+  if (status === "paused") buttons.push(btn("resume", "Resume"), btn("withdraw", "Withdraw", "btn-danger"));
+  if (status === "withdrawn") buttons.push(btn("reinstate", "Reinstate"));
+  if (!hasGames(p.id)) buttons.push(btn("remove", "Remove", "btn-danger"));
+  return `
+    <tr class="${status === "active" ? "" : "inactive"}">
+      <td class="num">${i + 1}</td>
+      <td>${esc(p.name)}</td>
+      <td>${esc(p.team || "")}</td>
+      <td>${badge}</td>
+      <td><div class="row-actions">${buttons.join("")}</div></td>
+    </tr>`;
+}
+
+function playersCard() {
+  const t = state.tournament;
+  const current = state.current_round;
+  const joinNote = current >= t.num_rounds
+    ? "All rounds have already been generated, so a player added now will not be paired."
+    : current
+      ? `Late entries start on 0 points and are paired from round ${current + 1}.`
+      : "New players are included when round 1 is generated.";
+  return `
+    <div class="card" id="players-card">
+      <h2 style="margin-top:0">Players</h2>
+      <p class="helper">Use <strong>Edit</strong> to fix a misspelt name or team.
+        <strong>Pause</strong> sits a player out of the pairings (no game, no points) until you
+        <strong>Resume</strong> them; <strong>Withdraw</strong> marks a player as having left the
+        tournament. Results already played still count. Changes take effect when the next round is
+        generated — if the player already has a game this round, enter its result as usual.</p>
+      <table aria-label="Registered players">
+        <thead><tr><th class="num">#</th><th>Player</th><th>Team</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>${state.players.map(playerRow).join("")}</tbody>
+      </table>
+      <h2>Add a player</h2>
+      <form id="add-player-form" class="add-player" novalidate>
+        <div>
+          <label class="required" for="new-name">Name</label>
+          <input type="text" id="new-name" maxlength="120" autocomplete="off">
+        </div>
+        <div>
+          <label for="new-team">Team (optional)</label>
+          <input type="text" id="new-team" maxlength="120" autocomplete="off">
+        </div>
+        <button type="submit" class="btn btn-primary">Add player</button>
+      </form>
+      <p class="helper">${joinNote}</p>
+    </div>`;
+}
+
+function wirePlayersCard() {
+  const card = $("#players-card");
+  card.querySelectorAll("button[data-op]").forEach((btn) => {
+    btn.addEventListener("click", () => onPlayerOp(btn.dataset.op, Number(btn.dataset.id)));
+  });
+  const nameInput = $("#edit-name");
+  if (nameInput) {
+    nameInput.focus();
+    card.querySelectorAll("input.input-inline").forEach((input) => {
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); onPlayerOp("save", editingPlayerId); }
+        if (e.key === "Escape") onPlayerOp("cancel", editingPlayerId);
+      });
+    });
+  }
+  $("#add-player-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = $("#new-name").value.trim();
+    const ok = await playerOp("add", { name, team: $("#new-team").value }, `${name} added.`);
+    if (ok) $("#new-name").focus();
+  });
+}
+
+async function onPlayerOp(op, id) {
+  const p = state.players.find((x) => x.id === id);
+  const who = p ? p.name : "Player";
+  switch (op) {
+    case "edit":
+      editingPlayerId = id;
+      renderSetup();
+      return;
+    case "cancel":
+      editingPlayerId = null;
+      renderSetup();
+      return;
+    case "save": {
+      const body = { id, name: $("#edit-name").value, team: $("#edit-team").value };
+      editingPlayerId = null;
+      const ok = await playerOp("update", body, "Player details updated.");
+      if (!ok) editingPlayerId = id; // keep the row open so the mistake can be fixed
+      return;
+    }
+    case "pause":
+      return playerOp("status", { id, status: "paused" },
+        `${who} is paused and will sit out until resumed.`);
+    case "resume":
+      return playerOp("status", { id, status: "active" }, `${who} is back in the pairings.`);
+    case "withdraw":
+      if (!confirm(`Mark ${who} as withdrawn from the tournament? They will not be paired ` +
+                   "again. Their results so far still count, and you can reinstate them later.")) return;
+      return playerOp("status", { id, status: "withdrawn" }, `${who} has withdrawn.`);
+    case "reinstate":
+      return playerOp("status", { id, status: "active" }, `${who} reinstated.`);
+    case "remove":
+      if (!confirm(`Remove ${who} from the player list?`)) return;
+      return playerOp("remove", { id }, `${who} removed.`);
+  }
 }
 
 // ---- Setup ----
@@ -123,15 +283,7 @@ function renderSetup() {
   if (state.tournament) {
     el.innerHTML = `
       ${kpis()}
-      <div class="card">
-        <h2 style="margin-top:0">Players</h2>
-        <table aria-label="Registered players">
-          <thead><tr><th class="num">#</th><th>Player</th><th>Team</th></tr></thead>
-          <tbody>${state.players.map((p, i) =>
-            `<tr><td class="num">${i + 1}</td><td>${esc(p.name)}</td><td>${esc(p.team || "")}</td></tr>`).join("")}
-          </tbody>
-        </table>
-      </div>
+      ${playersCard()}
       <div class="card">
         <h2 style="margin-top:0">Danger zone</h2>
         <p class="helper">Deleting the tournament permanently removes all rounds, results and standings from this browser.</p>
@@ -139,6 +291,7 @@ function renderSetup() {
           <button class="btn btn-danger" id="btn-delete">Delete tournament</button>
         </div>
       </div>`;
+    wirePlayersCard();
     $("#btn-delete").addEventListener("click", () => {
       if (!confirm("Delete the entire tournament? This cannot be undone.")) return;
       act(() => Store.deleteTournament(), "Tournament deleted.");
@@ -219,8 +372,8 @@ function pairingsTable(games) {
         ${playable.map((g) => `
           <tr>
             <td class="num">${g.board}</td>
-            <td>${esc(playerName(g.white))}</td>
-            <td>${esc(playerName(g.black))}</td>
+            <td>${playerLabel(g.white)}</td>
+            <td>${playerLabel(g.black)}</td>
             <td>${g.result ? `<strong>${esc(g.result === "1/2-1/2" ? "½-½" : g.result)}</strong>`
                             : '<span class="badge badge-open">pending</span>'}</td>
           </tr>`).join("")}
@@ -231,6 +384,17 @@ function pairingsTable(games) {
       ${esc(playerName(bye.white))} has a bye this round (scores 1 point).</p>`;
   }
   return html;
+}
+
+/* Players with no game this round: paused, withdrawn, or added after pairing. */
+function sittingOut(games) {
+  const paired = new Set(games.flatMap((g) => [g.white, g.black]));
+  const out = (state.players || []).filter((p) => !paired.has(p.id));
+  if (!out.length) return "";
+  const why = (p) => playerStatus(p) === "active" ? "joins next round"
+                                                  : STATUS_LABEL[playerStatus(p)].toLowerCase();
+  return `<p class="helper" style="margin:10px 0 0">Not paired this round:
+    ${out.map((p) => `${esc(p.name)} (${why(p)})`).join(", ")}</p>`;
 }
 
 function emptyState(message, cta) {
@@ -269,7 +433,7 @@ function renderPairings() {
   const finished = state.current_complete && current >= t.num_rounds;
   el.innerHTML = `
     ${kpis()}
-    <div class="card">${pairingsTable(games)}</div>
+    <div class="card">${pairingsTable(games)}${sittingOut(games)}</div>
     <div class="actions">
       <button class="btn btn-primary" id="btn-next-round" ${canNext ? "" : "disabled"}>
         Generate round ${Math.min(current + 1, t.num_rounds)}
@@ -333,8 +497,8 @@ function renderResults() {
           ${games.map((g) => `
             <tr>
               <td class="num">${g.board}</td>
-              <td>${esc(playerName(g.white))}</td>
-              <td>${esc(playerName(g.black))}</td>
+              <td>${playerLabel(g.white)}</td>
+              <td>${playerLabel(g.black)}</td>
               <td>${resultButtons(g)}</td>
             </tr>`).join("")}
         </tbody>
@@ -365,7 +529,7 @@ function standingsTable(rows) {
           <tr class="${s.rank <= 3 ? "top-rank" : ""}">
             <td class="num">${s.rank}</td>
             <td class="num">${movementCell(s.movement)}</td>
-            <td>${esc(s.player)}</td>
+            <td>${esc(s.player)}${statusBadge(s.status)}</td>
             <td>${esc(s.team || "")}</td>
             <td class="num">${fmtPts(s.points)}</td>
             <td class="num">${s.wins}</td>

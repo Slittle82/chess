@@ -75,6 +75,26 @@ Enter a tournament name, number of rounds (1–20), and the competitors —
 one name per line (2–500 players, duplicates rejected). Or click
 **Load sample tournament** to explore with pre-played demo data.
 
+Once the tournament exists, the Setup page lists every player with
+these actions — all available at any time, including mid-tournament:
+
+- **Edit** — fix a misspelt name or team. History, standings and exports
+  pick up the correction immediately.
+- **Add a player** — late entries start on 0 points and are paired from
+  the next round generated.
+- **Pause / Resume** — a paused player sits out (no game, no points) until
+  resumed. Useful for someone missing a round or two.
+- **Withdraw / Reinstate** — marks a player as having left the
+  tournament; they are never paired again unless reinstated.
+- **Remove** — only for a player who has never been paired (e.g. added by
+  mistake).
+
+Paused and withdrawn players stay in the standings (with a badge), and
+their games still count towards their opponents' tie-breaks. Status
+changes apply when the next round is generated; if the player already has
+a game in the current round, enter its result as usual. The Pairings page
+lists anyone not paired that round.
+
 ### 2. Pairings
 Generate round 1 (random shuffle, random colours, random boards). Later
 rounds are paired by the Swiss engine:
@@ -144,10 +164,14 @@ tournament.db           your tournament data (created on first run)
 python -m unittest discover tests -v
 ```
 
-27 tests cover: no-rematch guarantees (up to 500 players / 20 rounds),
+The unit tests cover: no-rematch guarantees (up to 500 players / 20 rounds),
 bye allocation rules, colour balancing, score-group pairing and floats,
-board ordering, Buchholz / Sonneborn-Berger maths, ranking order, and
-result-editing recalculation.
+board ordering, Buchholz / Sonneborn-Berger maths, ranking order,
+result-editing recalculation, and paused / withdrawn / late-entry players.
+
+Also: `python tests/smoke_e2e.py` (drives the real HTTP server),
+`node tests/test_swiss_js.js` and `node tests/test_store_js.js` (browser
+version), `python tests/test_exports_js.py` (browser exports).
 
 ## Notes & limits
 
