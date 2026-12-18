@@ -405,5 +405,66 @@ class TestFullTournamentInvariants(unittest.TestCase):
             self.assertAlmostEqual(total, games + byes, msg=f"n={n}")
 
 
+class TestPlayerStatus(unittest.TestCase):
+    """Paused / withdrawn players sit out; late entries join the pairings."""
+
+    def setUp(self):
+        self.players = make_players(6)
+        self.r1 = [
+            {"round": 1, "white": 1, "black": 2, "result": WHITE_WIN},
+            {"round": 1, "white": 3, "black": 4, "result": DRAW},
+            {"round": 1, "white": 5, "black": 6, "result": BLACK_WIN},
+        ]
+
+    def paired_ids(self, pairing):
+        ids = {pid for board in pairing.boards for pid in board}
+        if pairing.bye is not None:
+            ids.add(pairing.bye)
+        return ids
+
+    def test_paused_and_withdrawn_are_not_paired(self):
+        self.players[1]["status"] = swiss.PAUSED      # id 2
+        self.players[4]["status"] = swiss.WITHDRAWN   # id 5
+        states = build_player_states(self.players, self.r1)
+        pairing = pair_round(states, random.Random(1))
+        self.assertEqual(self.paired_ids(pairing), {1, 3, 4, 6})
+        self.assertEqual(len(pairing.boards), 2)
+        self.assertIsNone(pairing.bye)
+
+    def test_odd_active_field_gets_bye_among_active_only(self):
+        self.players[5]["status"] = swiss.WITHDRAWN   # id 6 -> 5 active
+        states = build_player_states(self.players, self.r1)
+        pairing = pair_round(states, random.Random(1))
+        self.assertEqual(self.paired_ids(pairing), {1, 2, 3, 4, 5})
+        self.assertIsNotNone(pairing.bye)
+        self.assertNotEqual(pairing.bye, 6)
+
+    def test_late_entry_is_paired_in_later_round(self):
+        players = self.players + [{"id": 7, "name": "Late Larry"},
+                                  {"id": 8, "name": "Late Lucy"}]
+        states = build_player_states(players, self.r1)
+        pairing = pair_round(states, random.Random(2))
+        self.assertEqual(self.paired_ids(pairing), set(range(1, 9)))
+        # Not treated as a random first round: pairing still respects
+        # no-rematch for players who have already met.
+        for w, b in pairing.boards:
+            self.assertNotIn({w, b}, [{1, 2}, {3, 4}, {5, 6}])
+
+    def test_too_few_active_players(self):
+        for p in self.players[1:]:
+            p["status"] = swiss.WITHDRAWN
+        with self.assertRaises(ValueError):
+            pair_round(build_player_states(self.players, self.r1))
+
+    def test_withdrawn_player_stays_in_standings_and_tiebreaks(self):
+        self.players[1]["status"] = swiss.WITHDRAWN   # id 2 lost to id 1
+        rows = {r["id"]: r for r in compute_standings(self.players, self.r1)}
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(rows[2]["status"], swiss.WITHDRAWN)
+        self.assertEqual(rows[1]["status"], swiss.ACTIVE)
+        self.assertEqual(rows[1]["points"], 1.0)
+        self.assertEqual(rows[4]["buchholz"], 0.5)  # drew with id 3
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

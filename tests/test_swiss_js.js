@@ -146,4 +146,28 @@ function assertNoRematch(n, rounds, seed) {
   ok(balanced, "color difference within 2 for all players");
 })();
 
+// Player status: only active players are paired; standings keep everyone
+(() => {
+  const players = makePlayers(6);
+  const r1 = [
+    { round: 1, white: 1, black: 2, result: S.WHITE_WIN },
+    { round: 1, white: 3, black: 4, result: S.DRAW },
+    { round: 1, white: 5, black: 6, result: S.BLACK_WIN },
+  ];
+  players[1].status = S.PAUSED;
+  players[4].status = S.WITHDRAWN;
+  const p = S.pairRound(S.buildPlayerStates(players, r1), S.makeRng(1));
+  const ids = new Set(p.boards.flat());
+  ok(p.boards.length === 2 && p.bye === null && !ids.has(2) && !ids.has(5),
+     "paused + withdrawn players are not paired");
+  const rows = S.computeStandings(players, r1);
+  ok(rows.length === 6 && rows.find((r) => r.id === 5).status === S.WITHDRAWN,
+     "withdrawn player stays in standings with status");
+
+  const late = makePlayers(6).concat([{ id: 7, name: "Late" }]);
+  const p2 = S.pairRound(S.buildPlayerStates(late, r1), S.makeRng(1));
+  const ids2 = new Set(p2.boards.flat().concat(p2.bye === null ? [] : [p2.bye]));
+  ok(ids2.size === 7 && ids2.has(7), "late entry is paired in the next round");
+})();
+
 console.log(`\nAll ${passed} JS engine checks passed.`);

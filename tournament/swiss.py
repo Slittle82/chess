@@ -21,6 +21,14 @@ DRAW = "1/2-1/2"
 BYE = "BYE"
 VALID_RESULTS = (WHITE_WIN, BLACK_WIN, DRAW)
 
+# Player participation status. Only ACTIVE players are paired; PAUSED players
+# sit out (no game, no points) until resumed; WITHDRAWN players have left the
+# event. Everyone keeps their results, so tie-breaks stay correct.
+ACTIVE = "active"
+PAUSED = "paused"
+WITHDRAWN = "withdrawn"
+STATUSES = (ACTIVE, PAUSED, WITHDRAWN)
+
 # Safety valve for the backtracking search: beyond this many visited nodes
 # the strict no-rematch search is abandoned in favour of the relaxed pass.
 _MAX_SEARCH_NODES = 500_000
@@ -34,6 +42,7 @@ class PlayerState:
     name: str
     seed: int  # registration order, used as the final deterministic tiebreak
     team: str = ""
+    status: str = ACTIVE
     score: float = 0.0
     wins: int = 0
     draws: int = 0
@@ -58,12 +67,13 @@ class PlayerState:
 def build_player_states(players: list[dict], results: list[dict]) -> dict[int, PlayerState]:
     """Compute every player's state from the raw game list.
 
-    `players` is a list of {"id": int, "name": str} in registration order.
-    Undecided games (result=None) are ignored.
+    `players` is a list of {"id": int, "name": str, "team"?, "status"?} in
+    registration order. Undecided games (result=None) are ignored.
     """
     states = {
         p["id"]: PlayerState(id=p["id"], name=p["name"], seed=i,
-                             team=p.get("team", ""))
+                             team=p.get("team", ""),
+                             status=p.get("status") or ACTIVE)
         for i, p in enumerate(players)
     }
     for game in sorted(results, key=lambda g: g["round"]):
@@ -127,11 +137,14 @@ def pair_round(
     Round 1 (nobody has played a game) is paired fully at random per the
     tournament rules; later rounds use score groups with no-rematch
     backtracking, color balancing, and standard bye selection.
+
+    Only ACTIVE players are paired; paused and withdrawn players sit the
+    round out (their past games still count towards everyone's tie-breaks).
     """
     rng = rng or random.Random()
-    players = list(states.values())
+    players = [p for p in states.values() if p.status == ACTIVE]
     if len(players) < 2:
-        raise ValueError("At least two players are required to pair a round")
+        raise ValueError("At least two active players are required to pair a round")
 
     warnings: list[str] = []
     first_round = all(not p.opponents and not p.byes for p in players)
@@ -321,6 +334,7 @@ def compute_standings(players: list[dict], results: list[dict]) -> list[dict]:
             "id": st.id,
             "player": st.name,
             "team": st.team,
+            "status": st.status,
             "points": st.score,
             "wins": st.wins,
             "draws": st.draws,

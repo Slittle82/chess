@@ -101,7 +101,8 @@ def tournament_zip(tournament: dict, players: list[dict], rounds: list[dict],
         "rounds_planned": tournament["num_rounds"],
         "rounds_generated": len(rounds),
         "created_at": tournament["created_at"],
-        "players": [{"name": p["name"], "team": p.get("team", "")} for p in players],
+        "players": [{"name": p["name"], "team": p.get("team", ""),
+                     "status": p.get("status", "active")} for p in players],
         "results": {
             f"round_{n}": [
                 {

@@ -38,6 +38,11 @@ class ApiError(Exception):
         self.status = status
 
 
+def _clean(text) -> str:
+    """Trim and collapse internal whitespace in a user-entered name."""
+    return re.sub(r"\s+", " ", (text or "").strip())
+
+
 def _validate_setup(name: str, num_rounds, players: list) -> tuple[str, int, list[dict]]:
     name = (name or "").strip()
     if not name:
@@ -50,11 +55,9 @@ def _validate_setup(name: str, num_rounds, players: list) -> tuple[str, int, lis
     cleaned: list[dict] = []
     for item in players:
         if isinstance(item, dict):
-            nm = re.sub(r"\s+", " ", (item.get("name") or "").strip())
-            tm = re.sub(r"\s+", " ", (item.get("team") or "").strip())
+            nm, tm = _clean(item.get("name")), _clean(item.get("team"))
         else:
-            nm = re.sub(r"\s+", " ", (item or "").strip())
-            tm = ""
+            nm, tm = _clean(item), ""
         if nm:
             cleaned.append({"name": nm, "team": tm})
     if len(cleaned) < MIN_PLAYERS:
@@ -101,12 +104,15 @@ class TournamentHandler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(data).encode("utf-8"),
                    "application/json; charset=utf-8")
 
-    def _body(self) -> dict:
+    def _read_raw_body(self) -> bytes:
         length = int(self.headers.get("Content-Length") or 0)
-        if not length:
+        return self.rfile.read(length) if length > 0 else b""
+
+    def _body(self) -> dict:
+        if not self._raw_body:
             return {}
         try:
-            return json.loads(self.rfile.read(length))
+            return json.loads(self._raw_body)
         except json.JSONDecodeError:
             raise ApiError("Request body is not valid JSON.")
 
@@ -123,6 +129,10 @@ class TournamentHandler(BaseHTTPRequestHandler):
 
     def _route(self, method: str):
         url = urlparse(self.path)
+        # Always drain the request body, even for endpoints that ignore it:
+        # with HTTP/1.1 keep-alive, unread bytes would otherwise be parsed as
+        # the start of the next request on the same connection.
+        self._raw_body = self._read_raw_body()
         try:
             if url.path.startswith("/api/"):
                 self._api(method, url.path, parse_qs(url.query))
@@ -165,6 +175,14 @@ class TournamentHandler(BaseHTTPRequestHandler):
             return self._set_result()
         if route == ("POST", "/api/rounds/truncate"):
             return self._truncate_rounds()
+        if route == ("POST", "/api/players"):
+            return self._add_player()
+        if route == ("POST", "/api/players/update"):
+            return self._update_player()
+        if route == ("POST", "/api/players/status"):
+            return self._set_player_status()
+        if route == ("POST", "/api/players/delete"):
+            return self._delete_player()
         if method == "GET" and path.startswith("/api/export/"):
             return self._export(path.removeprefix("/api/export/"), query)
         raise ApiError("Not found", 404)
@@ -220,9 +238,13 @@ class TournamentHandler(BaseHTTPRequestHandler):
         if current and not self.db.round_complete(current):
             raise ApiError(f"Enter all results for round {current} before "
                            "generating the next round.")
+        players = self.db.get_players()
+        active = sum(1 for p in players if p["status"] == swiss.ACTIVE)
+        if active < MIN_PLAYERS:
+            raise ApiError(f"At least {MIN_PLAYERS} active players are needed to "
+                           "pair a round. Resume or add players first.")
         if current:
             self.db.finalize_round(current)
-        players = self.db.get_players()
         states = swiss.build_player_states(players, self.db.get_games())
         pairing = swiss.pair_round(states)
         self.db.save_round(current + 1, pairing.boards, pairing.bye)
@@ -263,6 +285,64 @@ class TournamentHandler(BaseHTTPRequestHandler):
         if after < 1 or after > self.db.current_round():
             raise ApiError("Invalid round number.")
         self.db.delete_rounds_after(after)
+        self._json(self._state())
+
+    # -- players (editable at any time) -------------------------------------------
+
+    def _player_from_body(self, body: dict) -> dict:
+        if not self.db.has_tournament():
+            raise ApiError("No tournament exists yet.")
+        try:
+            pid = int(body.get("id"))
+        except (TypeError, ValueError):
+            raise ApiError("Unknown player.", 404)
+        player = next((p for p in self.db.get_players() if p["id"] == pid), None)
+        if not player:
+            raise ApiError("Unknown player.", 404)
+        return player
+
+    def _check_name(self, name: str, exclude_id: int | None = None) -> None:
+        if not name:
+            raise ApiError("Player name is required.")
+        for p in self.db.get_players():
+            if p["id"] != exclude_id and p["name"].lower() == name.lower():
+                raise ApiError(f"A player called '{p['name']}' is already registered.")
+
+    def _add_player(self):
+        if not self.db.has_tournament():
+            raise ApiError("No tournament exists yet.")
+        body = self._body()
+        name, team = _clean(body.get("name")), _clean(body.get("team"))
+        self._check_name(name)
+        if len(self.db.get_players()) >= MAX_PLAYERS:
+            raise ApiError(f"No more than {MAX_PLAYERS} players are supported.")
+        self.db.add_player(name, team)
+        self._json(self._state())
+
+    def _update_player(self):
+        body = self._body()
+        player = self._player_from_body(body)
+        name, team = _clean(body.get("name")), _clean(body.get("team"))
+        self._check_name(name, exclude_id=player["id"])
+        self.db.update_player(player["id"], name, team)
+        self._json(self._state())
+
+    def _set_player_status(self):
+        body = self._body()
+        player = self._player_from_body(body)
+        status = body.get("status")
+        if status not in swiss.STATUSES:
+            raise ApiError("Status must be active, paused or withdrawn.")
+        self.db.set_player_status(player["id"], status)
+        self._json(self._state())
+
+    def _delete_player(self):
+        body = self._body()
+        player = self._player_from_body(body)
+        if self.db.player_has_games(player["id"]):
+            raise ApiError(f"{player['name']} has already been paired, so cannot be "
+                           "removed. Mark them as withdrawn instead.")
+        self.db.delete_player(player["id"])
         self._json(self._state())
 
     # -- exports -----------------------------------------------------------------

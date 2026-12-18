@@ -22,7 +22,11 @@
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
-      return raw ? JSON.parse(raw) : emptyStore();
+      if (!raw) return emptyStore();
+      const store = JSON.parse(raw);
+      // Tournaments saved before player status existed: everyone is active.
+      (store.players || []).forEach((p) => { if (!p.status) p.status = Swiss.ACTIVE; });
+      return store;
     } catch (e) {
       return emptyStore();
     }
@@ -47,13 +51,14 @@
 
   // ---- validation (mirrors server._validate_setup) ------------------------
 
+  const norm = (s) => (s || "").trim().replace(/\s+/g, " ");
+
   function validateSetup(name, rounds, players) {
     name = (name || "").trim();
     if (!name) throw new Error("Tournament name is required.");
     rounds = parseInt(rounds, 10);
     if (Number.isNaN(rounds)) throw new Error("Number of rounds must be a whole number.");
     // Each entry may be a plain name string or a {name, team} object.
-    const norm = (s) => (s || "").trim().replace(/\s+/g, " ");
     const cleaned = (players || []).map((p) => (
       typeof p === "object" && p !== null
         ? { name: norm(p.name), team: norm(p.team) }
@@ -99,7 +104,9 @@
     const { name, rounds, players } = validateSetup(body.name, body.rounds, body.players);
     const fresh = emptyStore();
     fresh.tournament = { name, num_rounds: rounds, created_at: new Date().toISOString() };
-    fresh.players = players.map((p, i) => ({ id: i + 1, name: p.name, team: p.team || "" }));
+    fresh.players = players.map((p, i) => ({
+      id: i + 1, name: p.name, team: p.team || "", status: Swiss.ACTIVE,
+    }));
     fresh.nextId = 1;
     save(fresh);
     return buildState(fresh);
@@ -129,6 +136,11 @@
     }
     if (current && !roundComplete(store, current)) {
       throw new Error(`Enter all results for round ${current} before generating the next round.`);
+    }
+    const active = store.players.filter((p) => p.status === Swiss.ACTIVE).length;
+    if (active < MIN_PLAYERS) {
+      throw new Error(`At least ${MIN_PLAYERS} active players are needed to pair a round. ` +
+        "Resume or add players first.");
     }
     if (current) {
       const r = store.rounds.find((x) => x.number === current);
@@ -176,6 +188,70 @@
     return buildState(store);
   }
 
+  // ---- players (editable at any time; mirrors server player endpoints) ----
+
+  function findPlayer(store, id) {
+    if (!store.tournament) throw new Error("No tournament exists yet.");
+    const player = store.players.find((p) => p.id === Number(id));
+    if (!player) throw new Error("Unknown player.");
+    return player;
+  }
+
+  function checkName(store, name, excludeId) {
+    if (!name) throw new Error("Player name is required.");
+    const clash = store.players.find((p) =>
+      p.id !== excludeId && p.name.toLowerCase() === name.toLowerCase());
+    if (clash) throw new Error(`A player called '${clash.name}' is already registered.`);
+  }
+
+  function addPlayer(body) {
+    const store = load();
+    if (!store.tournament) throw new Error("No tournament exists yet.");
+    const name = norm(body.name), team = norm(body.team);
+    checkName(store, name, null);
+    if (store.players.length >= MAX_PLAYERS) {
+      throw new Error(`No more than ${MAX_PLAYERS} players are supported.`);
+    }
+    const id = store.players.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+    store.players.push({ id, name, team, status: Swiss.ACTIVE });
+    save(store);
+    return buildState(store);
+  }
+
+  function updatePlayer(body) {
+    const store = load();
+    const player = findPlayer(store, body.id);
+    const name = norm(body.name), team = norm(body.team);
+    checkName(store, name, player.id);
+    player.name = name;
+    player.team = team;
+    save(store);
+    return buildState(store);
+  }
+
+  function setPlayerStatus(body) {
+    const store = load();
+    const player = findPlayer(store, body.id);
+    if (!Swiss.STATUSES.includes(body.status)) {
+      throw new Error("Status must be active, paused or withdrawn.");
+    }
+    player.status = body.status;
+    save(store);
+    return buildState(store);
+  }
+
+  function removePlayer(body) {
+    const store = load();
+    const player = findPlayer(store, body.id);
+    if (store.games.some((g) => g.white === player.id || g.black === player.id)) {
+      throw new Error(`${player.name} has already been paired, so cannot be removed. ` +
+        "Mark them as withdrawn instead.");
+    }
+    store.players = store.players.filter((p) => p.id !== player.id);
+    save(store);
+    return buildState(store);
+  }
+
   // ---- sample tournament (mirrors tournament/sample.py) --------------------
 
   function loadSample() {
@@ -193,7 +269,7 @@
       num_rounds: 5,
       created_at: new Date().toISOString(),
     };
-    fresh.players = NAMES.map(([n, t], i) => ({ id: i + 1, name: n, team: t }));
+    fresh.players = NAMES.map(([n, t], i) => ({ id: i + 1, name: n, team: t, status: Swiss.ACTIVE }));
     const rng = Swiss.makeRng(2026);
     for (let round = 1; round <= 2; round++) {
       const states = Swiss.buildPlayerStates(fresh.players, fresh.games);
@@ -220,6 +296,7 @@
     getState() { return buildState(load()); },
     createTournament, deleteTournament, loadSample,
     nextRound, setResult, truncateRounds,
+    addPlayer, updatePlayer, setPlayerStatus, removePlayer,
     snapshot, gamesByRound,
   };
 })(window);

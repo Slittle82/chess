@@ -14,6 +14,11 @@
   const DRAW = "1/2-1/2";
   const BYE = "BYE";
   const VALID_RESULTS = [WHITE_WIN, BLACK_WIN, DRAW];
+  // Player status: only ACTIVE players are paired (see swiss.py).
+  const ACTIVE = "active";
+  const PAUSED = "paused";
+  const WITHDRAWN = "withdrawn";
+  const STATUSES = [ACTIVE, PAUSED, WITHDRAWN];
   const MAX_SEARCH_NODES = 500000;
 
   // ---- Random source -------------------------------------------------------
@@ -50,9 +55,9 @@
 
   // ---- Player state --------------------------------------------------------
 
-  function newState(id, name, seed, team) {
+  function newState(id, name, seed, team, status) {
     return {
-      id, name, seed, team: team || "",
+      id, name, seed, team: team || "", status: status || ACTIVE,
       score: 0, wins: 0, draws: 0, losses: 0, byes: 0,
       opponents: [], colors: [], games: [],
     };
@@ -69,7 +74,7 @@
 
   function buildPlayerStates(players, results) {
     const states = {};
-    players.forEach((p, i) => { states[p.id] = newState(p.id, p.name, i, p.team); });
+    players.forEach((p, i) => { states[p.id] = newState(p.id, p.name, i, p.team, p.status); });
     const ordered = results.slice().sort((a, b) => a.round - b.round);
     for (const game of ordered) {
       const result = game.result;
@@ -205,9 +210,9 @@
 
   function pairRound(states, rng) {
     rng = rng || makeRng();
-    let players = Object.values(states);
+    let players = Object.values(states).filter((p) => p.status === ACTIVE);
     if (players.length < 2) {
-      throw new Error("At least two players are required to pair a round");
+      throw new Error("At least two active players are required to pair a round");
     }
     const warnings = [];
     const firstRound = players.every((p) => p.opponents.length === 0 && p.byes === 0);
@@ -256,7 +261,7 @@
     }
 
     const rows = list.map((st) => ({
-      id: st.id, player: st.name, team: st.team, points: st.score,
+      id: st.id, player: st.name, team: st.team, status: st.status, points: st.score,
       wins: st.wins, draws: st.draws, losses: st.losses, byes: st.byes,
       buchholz: round2(buchholz[st.id]),
       sonneborn_berger: round2(sonneborn[st.id]),
@@ -292,6 +297,7 @@
 
   const api = {
     WHITE_WIN, BLACK_WIN, DRAW, BYE, VALID_RESULTS,
+    ACTIVE, PAUSED, WITHDRAWN, STATUSES,
     makeRng, buildPlayerStates, pairRound, computeStandings, addRankMovement,
     assignColors, rankingOrder,
   };

@@ -173,6 +173,112 @@ def main():
        "data survives restart")
     server2.shutdown()
 
+    # Player management on a fresh db: rename, late entry, pause, withdraw.
+    tmp_pm = Path(tempfile.mkdtemp()) / "players.db"
+    server_pm = make_server(db_path=tmp_pm, port=0)
+    threading.Thread(target=server_pm.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server_pm.server_address[1]}"
+    status, data = jcall("POST", "/api/players", {"name": "Too Early"})
+    ok(status == 400, "cannot add a player before a tournament exists")
+    status, data = jcall("POST", "/api/tournament", {
+        "name": "Player Mgmt", "rounds": 3,
+        "players": ["Jhon Smith", "Sarah Jones", "Mike Brown", "David Wilson"]})
+    ids = {p["name"]: p["id"] for p in data["players"]}
+    ok(all(p["status"] == "active" for p in data["players"]), "players start active")
+
+    status, data = jcall("POST", "/api/rounds/next")
+    r1 = [g for g in data["games"] if g["round"] == 1]
+    for g in r1:
+        jcall("POST", "/api/result", {"game_id": g["id"], "result": "1-0"})
+
+    status, data = jcall("POST", "/api/players/update",
+                         {"id": ids["Jhon Smith"], "name": " John   Smith ", "team": "Knights"})
+    renamed = next(p for p in data["players"] if p["id"] == ids["Jhon Smith"])
+    ok(status == 200 and renamed["name"] == "John Smith" and renamed["team"] == "Knights",
+       "renames a player after round 1 (whitespace cleaned)")
+    ok(any(s["player"] == "John Smith" for s in data["standings"]),
+       "standings show the corrected name")
+    status, data = jcall("POST", "/api/players/update",
+                         {"id": ids["Jhon Smith"], "name": "sarah jones"})
+    ok(status == 400 and "already registered" in data["error"], "rename rejects duplicate name")
+    status, data = jcall("POST", "/api/players/update",
+                         {"id": ids["Jhon Smith"], "name": "  "})
+    ok(status == 400, "rename rejects empty name")
+    status, data = jcall("POST", "/api/players/update", {"id": 999, "name": "Ghost"})
+    ok(status == 404, "rename rejects unknown player")
+
+    status, data = jcall("POST", "/api/players", {"name": "Late Lucy", "team": "Rooks"})
+    ok(status == 200 and len(data["players"]) == 5, "adds a late entry after round 1")
+    lucy = next(p for p in data["players"] if p["name"] == "Late Lucy")
+    status, data = jcall("POST", "/api/players", {"name": "late lucy"})
+    ok(status == 400, "late entry rejects duplicate name")
+    status, data = jcall("POST", "/api/players", {"name": "Oops Added"})
+    oops = next(p for p in data["players"] if p["name"] == "Oops Added")
+    status, data = jcall("POST", "/api/players/delete", {"id": oops["id"]})
+    ok(status == 200 and all(p["name"] != "Oops Added" for p in data["players"]),
+       "removes a never-paired player")
+    status, data = jcall("POST", "/api/players/delete", {"id": ids["Mike Brown"]})
+    ok(status == 400 and "withdrawn" in data["error"], "cannot remove a player who has played")
+
+    status, data = jcall("POST", "/api/players/status",
+                         {"id": ids["Mike Brown"], "status": "paused"})
+    ok(status == 200, "pauses a player")
+    status, data = jcall("POST", "/api/players/status",
+                         {"id": ids["David Wilson"], "status": "withdrawn"})
+    ok(status == 200, "withdraws a player")
+    withdrawn_row = next(s for s in data["standings"] if s["id"] == ids["David Wilson"])
+    ok(withdrawn_row["status"] == "withdrawn", "standings carry player status")
+    status, data = jcall("POST", "/api/players/status",
+                         {"id": ids["David Wilson"], "status": "gone"})
+    ok(status == 400, "rejects unknown status")
+
+    status, data = jcall("POST", "/api/rounds/next")
+    r2 = [g for g in data["games"] if g["round"] == 2]
+    in_r2 = {g["white"] for g in r2} | {g["black"] for g in r2 if g["black"]}
+    ok(status == 200 and in_r2 == {ids["Jhon Smith"], ids["Sarah Jones"], lucy["id"]},
+       "round 2 pairs active players + late entry, skips paused/withdrawn")
+    ok(sum(1 for g in r2 if g["black"] is None) == 1, "odd active field gets a bye")
+    for g in r2:
+        if g["black"] is not None:
+            jcall("POST", "/api/result", {"game_id": g["id"], "result": "1/2-1/2"})
+
+    for pid in (ids["Jhon Smith"], ids["Sarah Jones"]):
+        jcall("POST", "/api/players/status", {"id": pid, "status": "paused"})
+    status, data = jcall("POST", "/api/rounds/next")
+    ok(status == 400 and "active players" in data["error"],
+       "refuses to pair with fewer than two active players")
+    for pid in (ids["Jhon Smith"], ids["Sarah Jones"], ids["Mike Brown"]):
+        jcall("POST", "/api/players/status", {"id": pid, "status": "active"})
+    status, data = jcall("POST", "/api/rounds/next")
+    r3 = [g for g in data["games"] if g["round"] == 3]
+    in_r3 = {g["white"] for g in r3} | {g["black"] for g in r3 if g["black"]}
+    ok(status == 200 and ids["Mike Brown"] in in_r3 and ids["David Wilson"] not in in_r3,
+       "resumed player is paired again; withdrawn player still out")
+
+
+    status, raw = call("GET", "/api/export/tournament.zip")
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        info = json.loads(zf.read("tournament.json"))
+    ok({p["name"]: p["status"] for p in info["players"]}["David Wilson"] == "withdrawn",
+       "ZIP tournament.json includes player status")
+    server_pm.shutdown()
+
+    # Status column migrates onto a database created before it existed.
+    import sqlite3
+    legacy = Path(tempfile.mkdtemp()) / "legacy.db"
+    con = sqlite3.connect(legacy)
+    con.executescript("""
+        CREATE TABLE players (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                              name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                              team TEXT NOT NULL DEFAULT '');
+        INSERT INTO players (name) VALUES ('Old Timer');
+    """)
+    con.commit()
+    con.close()
+    from tournament.db import TournamentDB
+    ok(TournamentDB(legacy).get_players()[0]["status"] == "active",
+       "legacy database gains status column (players default to active)")
+
     # Sample tournament on a fresh db
     tmp2 = Path(tempfile.mkdtemp()) / "sample.db"
     server3 = make_server(db_path=tmp2, port=0)
@@ -184,6 +290,21 @@ def main():
         data = json.loads(res.read())
     ok(data["tournament"]["name"].startswith("Springfield") and data["current_round"] == 3,
        "sample tournament loads with 2 played rounds + round 3 ready")
+
+    # Keep-alive: an endpoint that ignores its body must still consume it, or
+    # the leftover bytes corrupt the next request on the same connection.
+    import http.client
+    conn = http.client.HTTPConnection("127.0.0.1", port3)
+    hdrs = {"Content-Type": "application/json"}
+    conn.request("POST", "/api/players", body=json.dumps({"name": "Keep Alive"}), headers=hdrs)
+    conn.getresponse().read()
+    conn.request("DELETE", "/api/tournament", body="{}", headers=hdrs)
+    conn.getresponse().read()
+    conn.request("GET", "/api/state")
+    res = conn.getresponse()
+    ok(res.status == 200 and json.loads(res.read())["tournament"] is None,
+       "requests after a body-ignoring endpoint work on the same connection")
+    conn.close()
     server3.shutdown()
 
     print(f"\nAll {checks} smoke checks passed.")
