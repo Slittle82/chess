@@ -5,9 +5,11 @@ data structures so the engine is fully unit-testable without a database.
 
 Game results are represented as a list of dicts:
     {"round": int, "white": player_id, "black": player_id | None,
-     "result": "1-0" | "0-1" | "1/2-1/2" | "BYE" | None}
-A bye is stored with black=None and result="BYE". result=None means the
-game has not been decided yet.
+     "result": "1-0" | "0-1" | "1/2-1/2" | "BYE" | "HALF_BYE" | None}
+A bye is stored with black=None and result="BYE" (1 point, allocated by the
+pairing). A half-point bye — given to a late entry for each round played
+before they joined — is stored the same way with result="HALF_BYE".
+result=None means the game has not been decided yet.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ WHITE_WIN = "1-0"
 BLACK_WIN = "0-1"
 DRAW = "1/2-1/2"
 BYE = "BYE"
+HALF_BYE = "HALF_BYE"
 VALID_RESULTS = (WHITE_WIN, BLACK_WIN, DRAW)
 
 # Player participation status. Only ACTIVE players are paired; PAUSED players
@@ -47,7 +50,8 @@ class PlayerState:
     wins: int = 0
     draws: int = 0
     losses: int = 0
-    byes: int = 0
+    byes: int = 0       # full-point pairing byes
+    half_byes: int = 0  # half-point byes for rounds missed by a late entry
     opponents: list[int] = field(default_factory=list)
     # Per-game color history in order played, "W" or "B" (byes excluded).
     colors: list[str] = field(default_factory=list)
@@ -81,6 +85,10 @@ def build_player_states(players: list[dict], results: list[dict]) -> dict[int, P
         if result is None:
             continue
         white = states[game["white"]]
+        if result == HALF_BYE:
+            white.half_byes += 1
+            white.score += 0.5
+            continue
         if result == BYE:
             white.byes += 1
             white.score += 1.0
@@ -339,7 +347,8 @@ def compute_standings(players: list[dict], results: list[dict]) -> list[dict]:
             "wins": st.wins,
             "draws": st.draws,
             "losses": st.losses,
-            "byes": st.byes,
+            "byes": st.byes + st.half_byes,
+            "half_byes": st.half_byes,
             "buchholz": round(buchholz[st.id], 2),
             "sonneborn_berger": round(sonneborn[st.id], 2),
         }

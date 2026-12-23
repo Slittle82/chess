@@ -232,7 +232,7 @@
   }
   function pairingRows(games, names) {
     return games.map((g) => g.black === null
-      ? ["—", names[g.white], "BYE", "1-0 (bye)"]
+      ? ["—", names[g.white], "BYE", g.result === "HALF_BYE" ? "½ (late entry)" : "1-0 (bye)"]
       : [g.board, names[g.white], names[g.black], g.result || ""]);
   }
   function csv(headers, rows) {

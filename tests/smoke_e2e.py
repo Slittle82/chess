@@ -50,7 +50,7 @@ def main():
 
     # Static UI
     status, raw = call("GET", "/")
-    ok(status == 200 and b"Swiss Tournament Manager" in raw, "serves index.html")
+    ok(status == 200 and b"Little-Chess" in raw, "serves index.html")
     status, _ = call("GET", "/../app.py")
     ok(status == 404, "blocks path traversal")
 
@@ -210,6 +210,21 @@ def main():
     status, data = jcall("POST", "/api/players", {"name": "Late Lucy", "team": "Rooks"})
     ok(status == 200 and len(data["players"]) == 5, "adds a late entry after round 1")
     lucy = next(p for p in data["players"] if p["name"] == "Late Lucy")
+    lucy_byes = [g for g in data["games"] if g["white"] == lucy["id"]]
+    ok([(g["round"], g["result"]) for g in lucy_byes] == [(1, "HALF_BYE")],
+       "late entry gets a half-point bye for the missed round")
+    lucy_row = next(r for r in data["standings"] if r["id"] == lucy["id"])
+    ok(lucy_row["points"] == 0.5 and lucy_row["half_byes"] == 1,
+       "half-point bye scores 0.5 in standings")
+    status, data = jcall("POST", "/api/players",
+                         {"name": "No Byes Ned", "half_point_byes": False})
+    ned = next(p for p in data["players"] if p["name"] == "No Byes Ned")
+    ok(not any(g["white"] == ned["id"] for g in data["games"]),
+       "late entry can opt out of half-point byes")
+    status, raw = call("GET", "/api/export/pairings.csv?round=1")
+    ok("Late Lucy,BYE,½ (late entry)" in raw.decode("utf-8"),
+       "pairings CSV shows the half-point bye")
+    jcall("POST", "/api/players/delete", {"id": ned["id"]})
     status, data = jcall("POST", "/api/players", {"name": "late lucy"})
     ok(status == 400, "late entry rejects duplicate name")
     status, data = jcall("POST", "/api/players", {"name": "Oops Added"})
@@ -217,6 +232,8 @@ def main():
     status, data = jcall("POST", "/api/players/delete", {"id": oops["id"]})
     ok(status == 200 and all(p["name"] != "Oops Added" for p in data["players"]),
        "removes a never-paired player")
+    ok(not any(g["white"] == oops["id"] for g in data["games"]),
+       "removing a late entry also removes their half-point byes")
     status, data = jcall("POST", "/api/players/delete", {"id": ids["Mike Brown"]})
     ok(status == 400 and "withdrawn" in data["error"], "cannot remove a player who has played")
 
@@ -250,6 +267,10 @@ def main():
     for pid in (ids["Jhon Smith"], ids["Sarah Jones"], ids["Mike Brown"]):
         jcall("POST", "/api/players/status", {"id": pid, "status": "active"})
     status, data = jcall("POST", "/api/rounds/next")
+    status, data = jcall("POST", "/api/players", {"name": "Very Late Vic"})
+    vic = next(p for p in data["players"] if p["name"] == "Very Late Vic")
+    ok(sorted(g["round"] for g in data["games"] if g["white"] == vic["id"]) == [1, 2, 3],
+       "half-point byes cover every round already paired")
     r3 = [g for g in data["games"] if g["round"] == 3]
     in_r3 = {g["white"] for g in r3} | {g["black"] for g in r3 if g["black"]}
     ok(status == 200 and ids["Mike Brown"] in in_r3 and ids["David Wilson"] not in in_r3,

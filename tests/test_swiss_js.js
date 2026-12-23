@@ -170,4 +170,20 @@ function assertNoRematch(n, rounds, seed) {
   ok(ids2.size === 7 && ids2.has(7), "late entry is paired in the next round");
 })();
 
+// Half-point byes for a late entry's missed rounds
+(() => {
+  const players = makePlayers(4).concat([{ id: 5, name: "Late Entry" }]);
+  const results = [
+    { round: 1, white: 1, black: 2, result: S.DRAW },
+    { round: 1, white: 3, black: 4, result: S.DRAW },
+    { round: 1, white: 5, black: null, result: S.HALF_BYE },
+  ];
+  const st = S.buildPlayerStates(players, results)[5];
+  ok(st.score === 0.5 && st.half_byes === 1 && st.byes === 0, "half-point bye scores 0.5");
+  const p = S.pairRound(S.buildPlayerStates(players, results), S.makeRng(3));
+  ok(p.bye === 5 && p.warnings.length === 0, "half-point bye does not block the pairing bye");
+  const row = S.computeStandings(players, results).find((r) => r.id === 5);
+  ok(row.byes === 1 && row.half_byes === 1 && row.points === 0.5, "standings count half-point byes");
+})();
+
 console.log(`\nAll ${passed} JS engine checks passed.`);

@@ -1,4 +1,4 @@
-/* Swiss Tournament Manager — data-dense light dashboard.
+/* Little-Chess — data-dense light dashboard.
    All assets local; system font stack (offline app, no webfonts). */
 
 :root {
@@ -307,6 +307,8 @@ input.input-inline { padding: 6px 8px; max-width: 260px; }
 .add-player { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 .add-player > div { flex: 1 1 220px; max-width: 320px; }
 .add-player label { margin-top: 0; }
+label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; margin: 12px 0 0; }
+label.check input { width: 18px; height: 18px; margin: 0; }
 .kpi .value .of { font-size: 14px; font-weight: 600; color: var(--color-muted-text); }
 
 .view { display: none; }

@@ -63,6 +63,14 @@ throws(() => Store.updatePlayer({ id: 999, name: "Ghost" }), /Unknown player/,
 
 s = Store.addPlayer({ name: "Late Lucy", team: "Rooks" });
 const lucy = byName(s, "Late Lucy");
+const lucyByes = s.games.filter((g) => g.white === lucy.id);
+ok(lucyByes.length === 1 && lucyByes[0].round === 1 && lucyByes[0].result === "HALF_BYE",
+   "late entry gets a half-point bye for the missed round");
+ok(s.standings.find((r) => r.id === lucy.id).points === 0.5, "half-point bye scores 0.5");
+s = Store.addPlayer({ name: "No Byes Ned", half_point_byes: false });
+const ned = byName(s, "No Byes Ned");
+ok(!s.games.some((g) => g.white === ned.id), "late entry can opt out of half-point byes");
+s = Store.removePlayer({ id: ned.id });
 ok(s.players.length === 5 && lucy.status === "active" && lucy.id === 5,
    "adds a late entry with a fresh id");
 throws(() => Store.addPlayer({ name: "LATE LUCY" }), /already registered/,
@@ -70,6 +78,8 @@ throws(() => Store.addPlayer({ name: "LATE LUCY" }), /already registered/,
 s = Store.addPlayer({ name: "Oops Added" });
 s = Store.removePlayer({ id: byName(s, "Oops Added").id });
 ok(!byName(s, "Oops Added"), "removes a never-paired player");
+ok(s.games.every((g) => g.result !== "HALF_BYE" || byName(s, "Late Lucy").id === g.white),
+   "removing a late entry also removes their half-point byes");
 throws(() => Store.removePlayer({ id: ids["Mike Brown"] }), /withdrawn/,
        "cannot remove a player who has played");
 
@@ -95,6 +105,10 @@ throws(() => Store.nextRound(), /active players/,
 ["Jhon Smith", "Sarah Jones", "Mike Brown"].forEach((n) =>
   Store.setPlayerStatus({ id: ids[n], status: "active" }));
 s = Store.nextRound();
+s = Store.addPlayer({ name: "Very Late Vic" });
+const vic = byName(s, "Very Late Vic");
+ok(s.games.filter((g) => g.white === vic.id).map((g) => g.round).join() === "1,2,3",
+   "half-point byes cover every round already paired");
 const r3 = inRound(s, 3);
 ok(r3.has(ids["Mike Brown"]) && !r3.has(ids["David Wilson"]),
    "resumed player paired again; withdrawn player still out");

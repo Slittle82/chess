@@ -1,5 +1,5 @@
 @echo off
-rem Swiss Chess Tournament Manager - double-click to start.
+rem Little-Chess (Swiss chess tournament manager) - double-click to start.
 cd /d "%~dp0"
 where python >nul 2>nul
 if errorlevel 1 (
