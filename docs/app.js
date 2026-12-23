@@ -1,4 +1,4 @@
-/* Swiss Tournament Manager — browser (GitHub Pages) frontend.
+/* Little-Chess — browser (GitHub Pages) frontend.
 
    Same UI as the local app, but instead of calling a server it talks to
    Store (localStorage) and Exports (client-side file generation). No
@@ -145,7 +145,9 @@ function playerLabel(id) {
 }
 
 function hasGames(id) {
-  return (state.games || []).some((g) => g.white === id || g.black === id);
+  // Half-point byes for missed rounds don't count: the player was never paired.
+  return (state.games || []).some((g) =>
+    (g.white === id || g.black === id) && g.result !== "HALF_BYE");
 }
 
 function playerRow(p, i) {
@@ -187,7 +189,7 @@ function playersCard() {
   const joinNote = current >= t.num_rounds
     ? "All rounds have already been generated, so a player added now will not be paired."
     : current
-      ? `Late entries start on 0 points and are paired from round ${current + 1}.`
+      ? `Late entries are paired from round ${current + 1}.`
       : "New players are included when round 1 is generated.";
   return `
     <div class="card" id="players-card">
@@ -213,6 +215,11 @@ function playersCard() {
         </div>
         <button type="submit" class="btn btn-primary">Add player</button>
       </form>
+      ${current ? `
+      <label class="check">
+        <input type="checkbox" id="new-halfbyes" checked>
+        Give a ½-point bye for each round already paired (${current === 1 ? "round 1" : `rounds 1–${current}`})
+      </label>` : ""}
       <p class="helper">${joinNote}</p>
     </div>`;
 }
@@ -235,7 +242,14 @@ function wirePlayersCard() {
   $("#add-player-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const name = $("#new-name").value.trim();
-    const ok = await playerOp("add", { name, team: $("#new-team").value }, `${name} added.`);
+    const box = $("#new-halfbyes");
+    const halfByes = !!(box && box.checked);
+    const missed = state.current_round;
+    const msg = halfByes && missed
+      ? `${name} added with ½-point byes for ${missed === 1 ? "round 1" : `rounds 1–${missed}`}.`
+      : `${name} added.`;
+    const ok = await playerOp("add",
+      { name, team: $("#new-team").value, half_point_byes: halfByes }, msg);
     if (ok) $("#new-name").focus();
   });
 }
@@ -360,11 +374,20 @@ function renderSetup() {
   });
 }
 
+/* One line per bye in a round: the pairing bye (1 point) and any ½-point
+   byes given to late entries for rounds they missed. */
+function byeNotes(games) {
+  return games.filter((g) => g.black === null).map((g) => g.result === "HALF_BYE"
+    ? `<p style="margin:10px 0 0"><span class="badge badge-bye">½ BYE</span>
+        ${esc(playerName(g.white))} — ½ point (late entry, missed this round)</p>`
+    : `<p style="margin:10px 0 0"><span class="badge badge-bye">BYE</span>
+        ${esc(playerName(g.white))} — 1 point (no opponent this round)</p>`).join("");
+}
+
 // ---- Pairings ----
 
 function pairingsTable(games) {
   const playable = games.filter((g) => g.black !== null);
-  const bye = games.find((g) => g.black === null);
   let html = `
     <table aria-label="Pairings">
       <thead><tr><th class="num">Board</th><th>White</th><th>Black</th><th>Result</th></tr></thead>
@@ -379,11 +402,7 @@ function pairingsTable(games) {
           </tr>`).join("")}
       </tbody>
     </table>`;
-  if (bye) {
-    html += `<p style="margin:12px 0 0"><span class="badge badge-bye">BYE</span>
-      ${esc(playerName(bye.white))} has a bye this round (scores 1 point).</p>`;
-  }
-  return html;
+  return html + byeNotes(games);
 }
 
 /* Players with no game this round: paused, withdrawn, or added after pairing. */
@@ -483,7 +502,6 @@ function renderResults() {
   }
   const current = state.current_round;
   const games = state.games.filter((g) => g.round === current && g.black !== null);
-  const bye = state.games.find((g) => g.round === current && g.black === null);
   const open = games.filter((g) => !g.result).length;
 
   el.innerHTML = `
@@ -503,8 +521,7 @@ function renderResults() {
             </tr>`).join("")}
         </tbody>
       </table>
-      ${bye ? `<p style="margin:12px 0 0"><span class="badge badge-bye">BYE</span>
-        ${esc(playerName(bye.white))} — 1 point (automatic)</p>` : ""}
+      ${byeNotes(state.games.filter((g) => g.round === current))}
       <p class="helper">Click a result to set it; click it again to clear. Results stay editable
         until the next round is generated.</p>
     </div>`;
@@ -521,7 +538,7 @@ function standingsTable(rows) {
         <th class="num" title="Places moved since the previous round">+/−</th>
         <th>Player</th><th>Team</th><th class="num">Points</th>
         <th class="num">Wins</th><th class="num">Draws</th><th class="num">Losses</th>
-        <th class="num">Byes</th><th class="num" title="Sum of opponents' scores">Buchholz</th>
+        <th class="num" title="Pairing byes (1 point) plus ½-point byes for rounds missed by a late entry">Byes</th><th class="num" title="Sum of opponents' scores">Buchholz</th>
         <th class="num" title="Sonneborn-Berger">S-B</th>
       </tr></thead>
       <tbody>
@@ -568,7 +585,6 @@ function renderHistory() {
   const current = state.current_round;
   el.innerHTML = rounds.map((r) => {
     const games = state.games.filter((g) => g.round === r.number && g.black !== null);
-    const bye = state.games.find((g) => g.round === r.number && g.black === null);
     const complete = games.every((g) => g.result);
     const isPast = r.number < current;
     return `
@@ -592,8 +608,7 @@ function renderHistory() {
                 </tr>`).join("")}
             </tbody>
           </table>
-          ${bye ? `<p style="margin:10px 0 0"><span class="badge badge-bye">BYE</span>
-            ${esc(playerName(bye.white))}</p>` : ""}
+          ${byeNotes(state.games.filter((g) => g.round === r.number))}
           ${isPast ? `
             <div class="actions">
               <button class="btn btn-danger btn-truncate" data-round="${r.number}">

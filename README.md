@@ -1,7 +1,7 @@
-# Swiss Chess Tournament Manager
+# Little-Chess
 
-A completely self-contained Swiss-system chess tournament manager with
-**zero third-party dependencies**.
+**Little-Chess** is a completely self-contained Swiss-system chess
+tournament manager with **zero third-party dependencies**.
 
 It comes in two forms — pick whichever suits you:
 
@@ -80,14 +80,18 @@ these actions — all available at any time, including mid-tournament:
 
 - **Edit** — fix a misspelt name or team. History, standings and exports
   pick up the correction immediately.
-- **Add a player** — late entries start on 0 points and are paired from
-  the next round generated.
+- **Add a player** — late entries are paired from the next round
+  generated. By default they receive a **½-point bye for every round
+  already paired** (untick the box to start them on 0). These half-point
+  byes appear in History and the pairings exports, count in the Byes
+  column, and do not stop the player later receiving the normal 1-point
+  pairing bye.
 - **Pause / Resume** — a paused player sits out (no game, no points) until
   resumed. Useful for someone missing a round or two.
 - **Withdraw / Reinstate** — marks a player as having left the
   tournament; they are never paired again unless reinstated.
 - **Remove** — only for a player who has never been paired (e.g. added by
-  mistake).
+  mistake); any ½-point byes they were given are removed too.
 
 Paused and withdrawn players stay in the standings (with a badge), and
 their games still count towards their opponents' tie-breaks. Status
@@ -118,7 +122,7 @@ the **History** page.
 Live table after every result: Rank, Player, Points, Wins, Draws, Losses,
 Byes, plus tie-breaks. Ranking order:
 
-1. Points (win 1, draw ½, bye 1)
+1. Points (win 1, draw ½, bye 1, late-entry bye ½)
 2. Buchholz (sum of opponents' scores)
 3. Sonneborn-Berger (beaten opponents' scores + ½ × drawn opponents' scores)
 4. Number of wins

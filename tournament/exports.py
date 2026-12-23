@@ -36,7 +36,9 @@ def _standings_rows(standings: list[dict]) -> list[list]:
 def _pairing_rows(games: list[dict], names: dict[int, str]) -> list[list]:
     rows = []
     for g in games:
-        if g["black"] is None:
+        if g["black"] is None and g["result"] == "HALF_BYE":
+            rows.append(["—", names[g["white"]], "BYE", "½ (late entry)"])
+        elif g["black"] is None:
             rows.append(["—", names[g["white"]], "BYE", "1-0 (bye)"])
         else:
             rows.append([g["board"], names[g["white"]], names[g["black"]],

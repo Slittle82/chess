@@ -214,6 +214,14 @@
     }
     const id = store.players.reduce((m, p) => Math.max(m, p.id), 0) + 1;
     store.players.push({ id, name, team, status: Swiss.ACTIVE });
+    // A late entry gets a half-point bye for every round already paired,
+    // unless the caller opts out with half_point_byes: false.
+    if (body.half_point_byes !== false) {
+      for (let r = 1; r <= currentRound(store); r++) {
+        store.games.push({ id: store.nextId++, round: r, board: null, white: id, black: null,
+                           result: Swiss.HALF_BYE });
+      }
+    }
     save(store);
     return buildState(store);
   }
@@ -243,10 +251,14 @@
   function removePlayer(body) {
     const store = load();
     const player = findPlayer(store, body.id);
-    if (store.games.some((g) => g.white === player.id || g.black === player.id)) {
+    // Half-point byes for missed rounds don't count: the player was never paired.
+    const paired = (g) => (g.white === player.id || g.black === player.id) &&
+                          g.result !== Swiss.HALF_BYE;
+    if (store.games.some(paired)) {
       throw new Error(`${player.name} has already been paired, so cannot be removed. ` +
         "Mark them as withdrawn instead.");
     }
+    store.games = store.games.filter((g) => g.white !== player.id);
     store.players = store.players.filter((p) => p.id !== player.id);
     save(store);
     return buildState(store);

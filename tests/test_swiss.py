@@ -466,5 +466,47 @@ class TestPlayerStatus(unittest.TestCase):
         self.assertEqual(rows[4]["buchholz"], 0.5)  # drew with id 3
 
 
+class TestHalfPointByes(unittest.TestCase):
+    """Late entries get ½-point byes for rounds they missed."""
+
+    def setUp(self):
+        self.players = make_players(4) + [{"id": 5, "name": "Late Entry"}]
+        self.results = [
+            {"round": 1, "white": 1, "black": 2, "result": WHITE_WIN},
+            {"round": 1, "white": 3, "black": 4, "result": DRAW},
+            {"round": 1, "white": 5, "black": None, "result": swiss.HALF_BYE},
+            {"round": 2, "white": 1, "black": 3, "result": WHITE_WIN},
+            {"round": 2, "white": 2, "black": 4, "result": BLACK_WIN},
+            {"round": 2, "white": 5, "black": None, "result": swiss.HALF_BYE},
+        ]
+
+    def test_half_bye_scores_half_a_point(self):
+        st = build_player_states(self.players, self.results)[5]
+        self.assertEqual(st.score, 1.0)
+        self.assertEqual(st.half_byes, 2)
+        self.assertEqual(st.byes, 0)
+        self.assertEqual(st.opponents, [])
+
+    def test_half_byes_do_not_block_the_pairing_bye(self):
+        # Everyone on 0.5 after round 1; the late entry is lowest-seeded, so
+        # the 1-point pairing bye falls to them despite their ½-point bye.
+        results = [
+            {"round": 1, "white": 1, "black": 2, "result": DRAW},
+            {"round": 1, "white": 3, "black": 4, "result": DRAW},
+            {"round": 1, "white": 5, "black": None, "result": swiss.HALF_BYE},
+        ]
+        states = build_player_states(self.players, results)
+        pairing = pair_round(states, random.Random(3))
+        self.assertEqual(pairing.bye, 5)
+        self.assertFalse(pairing.warnings)
+
+    def test_standings_count_half_byes(self):
+        rows = {r["id"]: r for r in compute_standings(self.players, self.results)}
+        self.assertEqual(rows[5]["points"], 1.0)
+        self.assertEqual(rows[5]["byes"], 2)
+        self.assertEqual(rows[5]["half_byes"], 2)
+        self.assertEqual(rows[5]["buchholz"], 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

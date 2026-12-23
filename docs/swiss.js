@@ -4,7 +4,8 @@
    global and as a Node module (so it can be unit-tested with node).
 
    Game results: { round, white, black|null, result } where result is
-   "1-0" | "0-1" | "1/2-1/2" | "BYE" | null.
+   "1-0" | "0-1" | "1/2-1/2" | "BYE" | "HALF_BYE" | null.
+   HALF_BYE is a half-point bye given to a late entry for each missed round.
 */
 (function (root) {
   "use strict";
@@ -13,6 +14,7 @@
   const BLACK_WIN = "0-1";
   const DRAW = "1/2-1/2";
   const BYE = "BYE";
+  const HALF_BYE = "HALF_BYE";
   const VALID_RESULTS = [WHITE_WIN, BLACK_WIN, DRAW];
   // Player status: only ACTIVE players are paired (see swiss.py).
   const ACTIVE = "active";
@@ -58,7 +60,7 @@
   function newState(id, name, seed, team, status) {
     return {
       id, name, seed, team: team || "", status: status || ACTIVE,
-      score: 0, wins: 0, draws: 0, losses: 0, byes: 0,
+      score: 0, wins: 0, draws: 0, losses: 0, byes: 0, half_byes: 0,
       opponents: [], colors: [], games: [],
     };
   }
@@ -80,6 +82,11 @@
       const result = game.result;
       if (result === null || result === undefined) continue;
       const white = states[game.white];
+      if (result === HALF_BYE) {
+        white.half_byes += 1;
+        white.score += 0.5;
+        continue;
+      }
       if (result === BYE) {
         white.byes += 1;
         white.score += 1.0;
@@ -262,7 +269,8 @@
 
     const rows = list.map((st) => ({
       id: st.id, player: st.name, team: st.team, status: st.status, points: st.score,
-      wins: st.wins, draws: st.draws, losses: st.losses, byes: st.byes,
+      wins: st.wins, draws: st.draws, losses: st.losses,
+      byes: st.byes + st.half_byes, half_byes: st.half_byes,
       buchholz: round2(buchholz[st.id]),
       sonneborn_berger: round2(sonneborn[st.id]),
     }));
@@ -296,7 +304,7 @@
   }
 
   const api = {
-    WHITE_WIN, BLACK_WIN, DRAW, BYE, VALID_RESULTS,
+    WHITE_WIN, BLACK_WIN, DRAW, BYE, HALF_BYE, VALID_RESULTS,
     ACTIVE, PAUSED, WITHDRAWN, STATUSES,
     makeRng, buildPlayerStates, pairRound, computeStandings, addRankMovement,
     assignColors, rankingOrder,

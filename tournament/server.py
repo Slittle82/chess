@@ -316,7 +316,11 @@ class TournamentHandler(BaseHTTPRequestHandler):
         self._check_name(name)
         if len(self.db.get_players()) >= MAX_PLAYERS:
             raise ApiError(f"No more than {MAX_PLAYERS} players are supported.")
-        self.db.add_player(name, team)
+        # A late entry gets a half-point bye for every round already paired,
+        # unless the request opts out with "half_point_byes": false.
+        missed = (list(range(1, self.db.current_round() + 1))
+                  if body.get("half_point_byes", True) else [])
+        self.db.add_player(name, team, half_bye_rounds=missed)
         self._json(self._state())
 
     def _update_player(self):

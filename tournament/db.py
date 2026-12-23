@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS games (
     board  INTEGER,                -- NULL for the bye "game"
     white  INTEGER NOT NULL REFERENCES players(id),
     black  INTEGER REFERENCES players(id),  -- NULL for a bye
-    result TEXT                    -- '1-0' | '0-1' | '1/2-1/2' | 'BYE' | NULL
+    result TEXT                    -- '1-0' | '0-1' | '1/2-1/2' | 'BYE' | 'HALF_BYE' | NULL
 );
 CREATE TABLE IF NOT EXISTS rounds (
     number    INTEGER PRIMARY KEY,
@@ -107,11 +107,22 @@ class TournamentDB:
                 "SELECT id, name, team, status FROM players ORDER BY id").fetchall()
             return [dict(r) for r in rows]
 
-    def add_player(self, name: str, team: str = "") -> int:
-        """Register a player (also allowed after rounds have started)."""
+    def add_player(self, name: str, team: str = "",
+                   half_bye_rounds: list[int] | None = None) -> int:
+        """Register a player (also allowed after rounds have started).
+
+        `half_bye_rounds` lists rounds the late entry missed; each is
+        recorded as a half-point bye.
+        """
         with self._connect() as con:
             cur = con.execute("INSERT INTO players (name, team) VALUES (?, ?)", (name, team))
-            return cur.lastrowid
+            pid = cur.lastrowid
+            con.executemany(
+                "INSERT INTO games (round, board, white, black, result) "
+                "VALUES (?, NULL, ?, NULL, 'HALF_BYE')",
+                [(r, pid) for r in (half_bye_rounds or [])],
+            )
+            return pid
 
     def update_player(self, player_id: int, name: str, team: str) -> bool:
         """Correct a player's name/team. Games reference ids, so history follows."""
@@ -128,14 +139,19 @@ class TournamentDB:
 
     def player_has_games(self, player_id: int) -> bool:
         with self._connect() as con:
+            # Half-point byes for missed rounds don't count: the player was
+            # never actually paired.
             row = con.execute(
-                "SELECT 1 FROM games WHERE white = ? OR black = ? LIMIT 1",
+                "SELECT 1 FROM games WHERE (white = ? OR black = ?) "
+                "AND result IS NOT 'HALF_BYE' LIMIT 1",
                 (player_id, player_id)).fetchone()
             return row is not None
 
     def delete_player(self, player_id: int) -> bool:
         """Remove a player who has never been paired (e.g. added by mistake)."""
         with self._connect() as con:
+            con.execute("DELETE FROM games WHERE white = ? AND result = 'HALF_BYE'",
+                        (player_id,))
             cur = con.execute("DELETE FROM players WHERE id = ?", (player_id,))
             return cur.rowcount > 0
 
